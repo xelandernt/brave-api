@@ -1,6 +1,6 @@
 # brave-api
 
-[![Supported versions](https://img.shields.io/pypi/pyversions/that-depends.svg)](https://pypi.python.org/pypi/brave-api-client)
+[![Supported versions](https://img.shields.io/pypi/pyversions/brave-api-client.svg)](https://pypi.python.org/pypi/brave-api-client)
 [![PyPI Downloads](https://static.pepy.tech/personalized-badge/brave-api-client?period=monthly&units=INTERNATIONAL_SYSTEM&left_color=BLACK&right_color=YELLOWGREEN&left_text=downloads%2Fmonth)](https://pepy.tech/projects/brave-api-client)
 [![GitHub stars](https://img.shields.io/github/stars/xelandernt/brave-api)](https://github.com/xelandernt/brave-api/stargazers)
 [![pyrefly](https://img.shields.io/endpoint?url=https://pyrefly.org/badge.json)](https://github.com/facebook/pyrefly)
@@ -50,6 +50,26 @@ For Brave's official API docs and endpoint details, see:
 
 - [Brave Search API documentation](https://api-dashboard.search.brave.com/documentation)
 - [Brave Search API Spec](https://api-dashboard.search.brave.com/api-reference/web/search/get)
+- [OpenAPI document](https://api-dashboard.search.brave.com/openapi.json)
+
+## API versioning
+
+Brave versions each endpoint separately with dated versions sent in the
+`Api-Version` header. Without it, every request uses that endpoint's latest
+version. To pin one, pass `api_version`:
+
+```python
+from brave_api.client import Brave
+
+client = Brave(api_key="your-api-key", api_version="2023-10-11")
+```
+
+The value is sent with every request the client makes, and a date that does
+not exist for an endpoint is rejected with `404 API_VERSION_NOT_FOUND`. Because
+the dates differ per endpoint, use a separate client for each endpoint family
+you want to pin. See Brave's
+[versioning guide](https://api-dashboard.search.brave.com/documentation/guides/versioning)
+for the available dates.
 
 ## Quick start
 
@@ -119,8 +139,14 @@ from brave_api.client import Brave
 client = Brave(api_key="your-api-key")
 ```
 
-That default client retries with Brave's documented `X-RateLimit-Reset` and
-`X-RateLimit-Remaining` headers.
+That default client retries with Brave's documented `X-RateLimit-Reset`,
+`X-RateLimit-Remaining` and `X-RateLimit-Limit` headers.
+
+A retry never waits longer than `RetryConfig.max_delay_seconds` (60 seconds by
+default). If the computed delay is longer, for example because the monthly
+quota is used up and only resets next month, the client raises the HTTP error
+straight away. Pass `max_delay_seconds=None` to wait however long the strategy
+asks.
 
 ### Disable retries
 
@@ -167,8 +193,9 @@ client = AsyncBrave(
 
 `BraveRateLimitRetryStrategy` uses Brave's `X-RateLimit-Reset` header and pairs
 it with `X-RateLimit-Remaining` when available so retries wait for the
-exhausted window to reopen. It falls back to `Retry-After`, then to another
-strategy.
+exhausted window to reopen. Windows whose `X-RateLimit-Limit` is `0` (plans
+without a monthly request quota) are ignored. It falls back to `Retry-After`,
+then to another strategy.
 
 ```python
 from brave_api.client import Brave
