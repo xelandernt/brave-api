@@ -13,6 +13,21 @@ from brave_api.util import (
 class Thumbnail(BaseModel):
     src: str
     original: Optional[str] = None
+    alt: Optional[str] = None
+    height: Optional[int] = None
+    width: Optional[int] = None
+    bg_color: Optional[str] = None
+    logo: Optional[bool] = None
+    duplicated: Optional[bool] = None
+    theme: Optional[str] = None
+
+
+class Icon(BaseModel):
+    href: str
+    sizes: Optional[str] = None
+    rel: Optional[str] = None
+    type: Optional[str] = None
+    ext: Optional[str] = None
 
 
 class Profile(BaseModel):
@@ -32,10 +47,16 @@ class Rating(BaseModel):
 
 class Thing(BaseModel):
     type: str
+    name: Optional[str] = None
+    url: Optional[str] = None
+    thumbnail: Optional[Thumbnail] = None
 
 
 class Person(BaseModel):
     type: str = "person"
+    name: Optional[str] = None
+    url: Optional[str] = None
+    thumbnail: Optional[Thumbnail] = None
     email: Optional[str] = None
 
 
@@ -119,6 +140,7 @@ class Result(BaseModel):
     description: Optional[str] = None
     page_age: Optional[str] = None
     page_fetched: Optional[str] = None
+    fetched_content_timestamp: Optional[int] = None
     profile: Optional[Profile] = None
     language: Optional[str] = None
     family_friendly: bool = True
@@ -133,6 +155,9 @@ class _SearchResultBase(Result):
     thumbnail: Optional[Thumbnail] = None
     age: Optional[str] = None
     location: Optional["LocationResult"] = None
+    restaurant: Optional["LocationResult"] = Field(
+        None, description="Deprecated by Brave in favor of `location`."
+    )
     video: Optional["VideoData"] = None
     movie: Optional["MovieData"] = None
     faq: Optional[ResultFAQ] = None
@@ -152,6 +177,8 @@ class _SearchResultBase(Result):
     organization: Optional["Organization"] = None
     content_type: Optional[str] = None
     extra_snippets: Optional[List[str]] = None
+    icons: Optional[List[Icon]] = None
+    search_operators_fallback: Optional[bool] = None
 
 
 class SearchResult(_SearchResultBase):
@@ -201,6 +228,7 @@ class LocationResult(Result):
 class Locations(BaseModel):
     type: Literal["locations"] = "locations"
     results: List[LocationResult]
+    provider: Optional[dict[str, object]] = None
 
 
 class Summarizer(BaseModel):
@@ -252,10 +280,17 @@ class Search(BaseModel):
     family_friendly: bool = True
 
 
+class SearchOperators(BaseModel):
+    applied: bool = False
+    cleaned_query: Optional[str] = None
+    sites: Optional[List[str]] = None
+
+
 class Query(BaseModel):
     original: str
     show_strict_warning: Optional[bool] = None
     altered: Optional[str] = None
+    cleaned: Optional[str] = None
     safesearch: Optional[bool] = None
     is_navigational: Optional[bool] = None
     is_geolocal: Optional[bool] = None
@@ -278,6 +313,8 @@ class Query(BaseModel):
     more_results_available: Optional[bool] = None
     custom_location_label: Optional[str] = None
     reddit_cluster: Optional[str] = None
+    search_operators: Optional[SearchOperators] = None
+    related_queries: Optional[List[str]] = None
 
 
 class Language(BaseModel):
@@ -285,6 +322,7 @@ class Language(BaseModel):
 
 
 class NewsResult(Result):
+    type: Optional[str] = None
     meta_url: Optional[MetaUrl] = None
     source: Optional[str] = None
     breaking: Optional[bool] = None
@@ -292,6 +330,8 @@ class NewsResult(Result):
     thumbnail: Optional[Thumbnail] = None
     age: Optional[str] = None
     extra_snippets: Optional[List[str]] = None
+    icons: Optional[List[Icon]] = None
+    search_operators_fallback: Optional[bool] = None
 
 
 class News(BaseModel):
@@ -317,6 +357,8 @@ class VideoResult(Result):
     meta_url: Optional[MetaUrl] = None
     thumbnail: Optional[Thumbnail] = None
     age: Optional[str] = None
+    publisher: Optional[str] = None
+    search_operators_fallback: Optional[bool] = None
 
 
 class Videos(BaseModel):
@@ -365,12 +407,18 @@ class Review(BaseModel):
 class Product(BaseModel):
     type: Literal["Product", "product"] = "Product"
     name: str
+    url: Optional[str] = None
     category: Optional[str] = None
     price: str
     thumbnail: Thumbnail
     description: Optional[str] = None
     offers: Optional[List["Offer"]] = None
     rating: Optional[Rating] = None
+    gtin: Optional[str] = None
+    gtin8: Optional[str] = None
+    gtin12: Optional[str] = None
+    gtin13: Optional[str] = None
+    gtin14: Optional[str] = None
 
 
 class Offer(BaseModel):
@@ -404,6 +452,9 @@ class Article(BaseModel):
 
 class Organization(BaseModel):
     type: str = "organization"
+    name: Optional[str] = None
+    url: Optional[str] = None
+    thumbnail: Optional[Thumbnail] = None
     contact_points: Optional[List[ContactPoint]] = None
 
 
@@ -521,6 +572,7 @@ class QAInfobox(AbstractGraphInfobox):
 
 class InfoboxWithLocation(AbstractGraphInfobox):
     subtype: Literal["location"] = "location"
+    found_in_urls: Optional[List[str]] = None
     is_location: bool = False
     coordinates: Optional[List[float]] = None
     zoom_level: Optional[int] = None
@@ -529,6 +581,10 @@ class InfoboxWithLocation(AbstractGraphInfobox):
 
 class InfoboxPlace(AbstractGraphInfobox):
     subtype: Literal["place"] = "place"
+    found_in_urls: Optional[List[str]] = None
+    is_location: bool = False
+    coordinates: Optional[List[float]] = None
+    zoom_level: Optional[int] = None
     location: LocationResult
 
 
@@ -564,6 +620,7 @@ class Recipe(BaseModel):
     instructions: Optional[List["HowTo"]] = None
     servings: Optional[int] = None
     calories: Optional[int] = None
+    publisher: Optional[str] = None
     rating: Optional[Rating] = None
     recipeCategory: Optional[str] = None
     recipeCuisine: Optional[str] = None
@@ -666,6 +723,17 @@ class WebSearchQueryParams(BaseModel):
     )
     summary: Optional[bool] = Field(
         None, description="Enable summary key generation in web search results."
+    )
+    include_fetch_metadata: Optional[bool] = Field(
+        None,
+        description="Include `fetched_content_timestamp` in each result.",
+    )
+    operators_fallback: Optional[bool] = Field(
+        None,
+        description=(
+            "Try relaxed search operator matching first, falling back to the "
+            "original results if nothing matches."
+        ),
     )
     enable_rich_callback: Optional[bool] = Field(
         False,

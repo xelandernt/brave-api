@@ -76,6 +76,14 @@ class AnswersChoice(BaseModel):
     finish_reason: Optional[str] = None
 
 
+class AnswersCompletionTokensDetails(BaseModel):
+    """Breakdown of completion tokens returned by the answers API."""
+
+    model_config = ConfigDict(extra="allow")
+
+    reasoning_tokens: Optional[int] = None
+
+
 class AnswersUsage(BaseModel):
     """Token usage metadata returned by the answers API."""
 
@@ -86,6 +94,7 @@ class AnswersUsage(BaseModel):
     total_tokens: Optional[int] = None
     input_tokens: Optional[int] = None
     output_tokens: Optional[int] = None
+    completion_tokens_details: Optional[AnswersCompletionTokensDetails] = None
 
 
 class AnswersApiResponse(BaseModel):

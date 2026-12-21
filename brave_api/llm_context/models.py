@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from brave_api.web_search.models import Thumbnail
 from brave_api.util import (
     validate_country_code,
     validate_freshness,
@@ -87,6 +88,34 @@ class LLMContextQueryParams(BaseModel):
         None,
         description="Whether to enable local recall.",
     )
+    enable_source_metadata: Optional[bool] = Field(
+        None,
+        description=(
+            "Enrich `sources` with site_name, favicon, thumbnail, description "
+            "and fetched_content_timestamp."
+        ),
+    )
+    include_fetch_metadata: Optional[bool] = Field(
+        None,
+        description="Include `fetched_content_timestamp` for each source.",
+    )
+    safesearch: Optional[Literal["off", "moderate", "strict"]] = Field(
+        None,
+        description="Adult content filter: off, moderate, strict.",
+    )
+    spellcheck: Optional[bool] = Field(
+        None, description="Whether to spellcheck the query."
+    )
+    operators: Optional[bool] = Field(
+        None, description="Whether to apply search operators."
+    )
+    operators_fallback: Optional[bool] = Field(
+        None,
+        description=(
+            "Try relaxed search operator matching first, falling back to the "
+            "original results if nothing matches."
+        ),
+    )
 
     @field_validator("q")
     @classmethod
@@ -135,6 +164,13 @@ class LLMContextSource(BaseModel):
     title: Optional[str] = None
     hostname: Optional[str] = None
     age: Optional[list[str]] = None
+    site_name: Optional[str] = None
+    favicon: Optional[str] = None
+    thumbnail: Optional[Thumbnail] = None
+    robotstxt_status: Optional[str] = None
+    snippet: Optional[str] = None
+    description: Optional[str] = None
+    fetched_content_timestamp: Optional[int] = None
 
 
 class LLMContextApiResponse(BaseModel):

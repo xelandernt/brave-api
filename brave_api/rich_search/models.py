@@ -18,6 +18,9 @@ class RichSearchResult(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     type: Optional[str] = None
+    subtype: Optional[str] = None
+    language: Optional[str] = None
+    provider: Optional[dict[str, object]] = None
     title: Optional[str] = None
     description: Optional[str] = None
     url: Optional[str] = None

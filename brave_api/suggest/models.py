@@ -58,6 +58,10 @@ class Query(BaseModel):
 
 class SuggestResult(BaseModel):
     query: str = Field(..., description="Suggested query completion.")
+    type: Optional[str] = Field(
+        None,
+        description="Kind of rich suggestion, e.g. query, entity or calculator.",
+    )
     is_entity: Optional[bool] = Field(
         None, description="Whether the suggested enriched query is an entity."
     )

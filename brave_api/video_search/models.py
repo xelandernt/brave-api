@@ -24,6 +24,16 @@ class VideoSearchQueryParams(BaseModel):
     spellcheck: Optional[bool] = Field(True)
     freshness: Optional[str] = Field(None)
     operators: Optional[bool] = Field(True)
+    include_fetch_metadata: Optional[bool] = Field(
+        None, description="Include `fetched_content_timestamp` in each result."
+    )
+    operators_fallback: Optional[bool] = Field(
+        None,
+        description=(
+            "Try relaxed search operator matching first, falling back to the "
+            "original results if nothing matches."
+        ),
+    )
 
     @field_validator("q")
     @classmethod
@@ -41,9 +51,14 @@ class VideoSearchQueryParams(BaseModel):
         return validate_country_code(v)
 
 
+class VideoSearchExtra(BaseModel):
+    might_be_offensive: bool = False
+
+
 class VideoSearchApiResponse(BaseModel):
     """Top-level typed response returned by `/videos/search`."""
 
     type: Literal["videos"]
     query: Query
     results: List[VideoResult] = Field(default_factory=list)
+    extra: Optional[VideoSearchExtra] = None

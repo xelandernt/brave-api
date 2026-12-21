@@ -53,6 +53,8 @@ class ImageSearchAPIParams(BaseModel):
 class ImageThumbnail(BaseModel):
     src: Optional[str] = None
     original: Optional[str] = None
+    width: Optional[int] = None
+    height: Optional[int] = None
 
 
 class ImageProperties(BaseModel):
@@ -78,6 +80,13 @@ class ImageResult(BaseModel):
     thumbnail: Optional[ImageThumbnail] = None
     properties: Optional[ImageProperties] = None
     meta_url: Optional[MetaUrl] = None
+    confidence: Optional[str] = Field(
+        None, description="Relevance confidence: low, medium or high."
+    )
+
+
+class ImageSearchExtra(BaseModel):
+    might_be_offensive: bool = False
 
 
 class ImageSearchApiResponse(BaseModel):
@@ -86,3 +95,4 @@ class ImageSearchApiResponse(BaseModel):
     type: Literal["images"]
     query: ImageSearchQuery
     results: list[ImageResult]
+    extra: Optional[ImageSearchExtra] = None

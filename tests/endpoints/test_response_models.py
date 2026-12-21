@@ -6,14 +6,16 @@ from brave_api.llm_context.models import LLMContextApiResponse, LLMContextQueryP
 from brave_api.local_search.models import (
     LocalDescriptionsSearchApiResponse,
     LocalPoiSearchApiResponse,
+    PlaceSearchApiResponse,
     PlaceSearchQueryParams,
 )
-from brave_api.news_search.models import NewsSearchApiResponse
+from brave_api.news_search.models import NewsSearchApiResponse, NewsSearchQueryParams
 from brave_api.spellcheck.models import SpellcheckApiResponse, SpellcheckQueryParams
 from brave_api.suggest.models import SuggestSearchApiResponse, SuggestSearchQueryParams
-from brave_api.video_search.models import VideoSearchApiResponse
+from brave_api.video_search.models import VideoSearchApiResponse, VideoSearchQueryParams
 from brave_api.web_search.models import (
     LocationResult,
+    Product,
     Rating,
     SearchResult,
     WebSearchApiResponse,
@@ -324,3 +326,215 @@ def test_place_search_accepts_documented_count_and_radius_bounds() -> None:
         PlaceSearchQueryParams.model_validate(
             {"location": "san francisco", "count": 101}
         )
+
+
+def test_web_search_exposes_query_and_result_metadata() -> None:
+    response = WebSearchApiResponse.model_validate(
+        {
+            "type": "search",
+            "query": {
+                "original": "site:example.com python",
+                "cleaned": "python",
+                "related_queries": ["python tutorial"],
+                "search_operators": {"applied": True, "sites": ["example.com"]},
+            },
+            "web": {
+                "type": "search",
+                "results": [
+                    {
+                        "title": "Python",
+                        "url": "https://example.com/python",
+                        "fetched_content_timestamp": 1766275200,
+                        "search_operators_fallback": False,
+                        "thumbnail": {
+                            "src": "https://example.com/t.png",
+                            "logo": True,
+                            "width": 64,
+                            "height": 64,
+                        },
+                        "icons": [{"href": "https://example.com/favicon.ico"}],
+                        "article": {
+                            "author": [{"name": "A. Writer"}],
+                            "publisher": {"name": "Example News"},
+                        },
+                        "product": {
+                            "type": "Product",
+                            "name": "Widget",
+                            "price": "1.00",
+                            "url": "https://example.com/widget",
+                            "gtin13": "0000000000000",
+                            "thumbnail": {"src": "https://example.com/w.png"},
+                        },
+                    }
+                ],
+            },
+        }
+    )
+
+    assert response.query is not None
+    assert response.query.cleaned == "python"
+    assert response.query.related_queries == ["python tutorial"]
+    assert response.query.search_operators is not None
+    assert response.query.search_operators.sites == ["example.com"]
+    assert response.web is not None
+    result = response.web.results[0]
+    assert result.fetched_content_timestamp == 1766275200
+    assert result.search_operators_fallback is False
+    assert result.thumbnail is not None
+    assert result.thumbnail.logo is True
+    assert result.icons is not None
+    assert result.icons[0].href == "https://example.com/favicon.ico"
+    assert result.article is not None
+    assert result.article.author is not None
+    assert result.article.author[0].name == "A. Writer"
+    assert result.article.publisher is not None
+    assert result.article.publisher.name == "Example News"
+    assert isinstance(result.product, Product)
+    assert result.product.gtin13 == "0000000000000"
+
+
+def test_vertical_searches_expose_extra_and_result_metadata() -> None:
+    images = ImageSearchApiResponse.model_validate(
+        {
+            "type": "images",
+            "query": {"original": "cat"},
+            "results": [
+                {
+                    "url": "https://example.com/cat",
+                    "confidence": "high",
+                    "thumbnail": {"src": "https://example.com/c.png", "width": 500},
+                }
+            ],
+            "extra": {"might_be_offensive": True},
+        }
+    )
+    videos = VideoSearchApiResponse.model_validate(
+        {
+            "type": "videos",
+            "query": {"original": "cat", "cleaned": "cat"},
+            "results": [],
+            "extra": {"might_be_offensive": False},
+        }
+    )
+    news = NewsSearchApiResponse.model_validate(
+        {
+            "type": "news",
+            "query": {"original": "cat"},
+            "results": [
+                {
+                    "type": "news_result",
+                    "title": "Cat news",
+                    "url": "https://example.com/news",
+                    "icons": [{"href": "https://example.com/favicon.ico"}],
+                }
+            ],
+        }
+    )
+
+    assert images.extra is not None
+    assert images.extra.might_be_offensive is True
+    assert images.results[0].confidence == "high"
+    assert images.results[0].thumbnail is not None
+    assert images.results[0].thumbnail.width == 500
+    assert videos.extra is not None
+    assert videos.query.cleaned == "cat"
+    assert news.results[0].type == "news_result"
+    assert news.results[0].icons is not None
+
+
+def test_place_search_types_area_and_address_matches() -> None:
+    response = PlaceSearchApiResponse.model_validate(
+        {
+            "type": "locations",
+            "location": {
+                "name": "San Francisco",
+                "country": "US",
+                "coordinates": [37.77, -122.41],
+            },
+            "cities": [
+                {
+                    "type": "city",
+                    "name": "San Francisco",
+                    "country": "US",
+                    "coordinates": [37.77, -122.41],
+                    "thumbnail": {"src": "https://example.com/sf.png"},
+                }
+            ],
+            "addresses": [
+                {
+                    "type": "address",
+                    "name": "1 Market St",
+                    "coordinates": [37.79, -122.39],
+                    "zoom_level": 15,
+                }
+            ],
+            "mixed": [{"type": "cities", "index": 0}],
+        }
+    )
+
+    assert response.location is not None
+    assert response.location.coordinates == [37.77, -122.41]
+    assert response.cities is not None
+    assert response.cities[0].name == "San Francisco"
+    assert response.addresses is not None
+    assert response.addresses[0].zoom_level == 15
+    assert response.mixed is not None
+    assert response.mixed[0].all is False
+
+
+def test_llm_context_sources_expose_source_metadata() -> None:
+    response = LLMContextApiResponse.model_validate(
+        {
+            "grounding": {"generic": []},
+            "sources": {
+                "https://example.com": {
+                    "title": "Example",
+                    "hostname": "example.com",
+                    "site_name": "Example",
+                    "favicon": "https://example.com/favicon.ico",
+                    "thumbnail": {"src": "https://example.com/t.png"},
+                    "robotstxt_status": "allow",
+                    "fetched_content_timestamp": 1766275200,
+                }
+            },
+        }
+    )
+
+    source = response.sources["https://example.com"]
+    assert source.site_name == "Example"
+    assert source.thumbnail is not None
+    assert source.fetched_content_timestamp == 1766275200
+
+
+def test_new_request_parameters_are_only_sent_when_set() -> None:
+    assert WebSearchQueryParams(q="python").model_dump(exclude_unset=True) == {
+        "q": "python"
+    }
+    assert WebSearchQueryParams(
+        q="python", include_fetch_metadata=True, operators_fallback=True
+    ).model_dump(exclude_unset=True) == {
+        "q": "python",
+        "include_fetch_metadata": True,
+        "operators_fallback": True,
+    }
+    assert NewsSearchQueryParams(q="python", extra_snippets=True).extra_snippets
+    assert VideoSearchQueryParams(q="python", operators_fallback=False).model_dump(
+        exclude_unset=True
+    ) == {"q": "python", "operators_fallback": False}
+
+    llm = LLMContextQueryParams(
+        q="python",
+        enable_source_metadata=True,
+        safesearch="strict",
+        spellcheck=False,
+        operators=False,
+    )
+    assert llm.model_dump(exclude_unset=True) == {
+        "q": "python",
+        "enable_source_metadata": True,
+        "safesearch": "strict",
+        "spellcheck": False,
+        "operators": False,
+    }
+    with pytest.raises(ValidationError):
+        LLMContextQueryParams.model_validate({"q": "python", "safesearch": "lax"})

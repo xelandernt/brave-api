@@ -22,6 +22,19 @@ class NewsSearchQueryParams(BaseModel):
     freshness: Optional[str] = Field(None)
     goggles: Optional[List[str]] = Field(None)
     operators: Optional[bool] = Field(True)
+    extra_snippets: Optional[bool] = Field(
+        None, description="Get up to 5 additional, alternative excerpts per result."
+    )
+    include_fetch_metadata: Optional[bool] = Field(
+        None, description="Include `fetched_content_timestamp` in each result."
+    )
+    operators_fallback: Optional[bool] = Field(
+        None,
+        description=(
+            "Try relaxed search operator matching first, falling back to the "
+            "original results if nothing matches."
+        ),
+    )
 
     @field_validator("q")
     @classmethod

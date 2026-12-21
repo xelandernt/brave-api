@@ -9,7 +9,14 @@ from brave_api.util import (
     validate_location_ids,
     validate_query_word_limit,
 )
-from brave_api.web_search.models import LocationResult, Query
+from brave_api.web_search.models import (
+    LocationResult,
+    PostalAddress,
+    Query,
+    ResultReference,
+    Thumbnail,
+    Unit,
+)
 
 
 class LocationDescription(BaseModel):
@@ -32,8 +39,37 @@ class ResolvedLocation(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     name: Optional[str] = None
+    country: Optional[str] = None
+    coordinates: Optional[list[float]] = None
     latitude: Optional[float] = None
     longitude: Optional[float] = None
+
+
+class PlaceAreaResult(BaseModel):
+    """A city, country, region or neighborhood matched by place search."""
+
+    model_config = ConfigDict(extra="allow")
+
+    type: Optional[str] = None
+    name: Optional[str] = None
+    country: Optional[str] = None
+    coordinates: Optional[list[float]] = None
+    thumbnail: Optional[Thumbnail] = None
+
+
+class PlaceAddressResult(BaseModel):
+    """A street address or street matched by place search."""
+
+    model_config = ConfigDict(extra="allow")
+
+    type: Optional[str] = None
+    name: Optional[str] = None
+    coordinates: Optional[list[float]] = None
+    pois: Optional[list[LocationResult]] = None
+    pois_nearby: Optional[list[LocationResult]] = None
+    zoom_level: Optional[int] = None
+    distance: Optional[Unit] = None
+    postal_address: Optional[PostalAddress] = None
 
 
 class PlaceSearchApiResponse(BaseModel):
@@ -42,6 +78,13 @@ class PlaceSearchApiResponse(BaseModel):
     type: str = "locations"
     query: Optional[Query] = None
     results: Optional[list[LocationResult]] = None
+    cities: Optional[list[PlaceAreaResult]] = None
+    countries: Optional[list[PlaceAreaResult]] = None
+    regions: Optional[list[PlaceAreaResult]] = None
+    neighborhoods: Optional[list[PlaceAreaResult]] = None
+    addresses: Optional[list[PlaceAddressResult]] = None
+    streets: Optional[list[PlaceAddressResult]] = None
+    mixed: Optional[list[ResultReference]] = None
     location: Optional[ResolvedLocation] = None
     resolved_location: Optional[ResolvedLocation] = None
 
