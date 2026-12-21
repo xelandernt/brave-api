@@ -111,8 +111,10 @@ their parameters as a JSON body instead of a query string, which helps with
 long queries and inline goggles that do not fit in a URL:
 
 ```python
+goggle = "$boost=3,site=docs.python.org"
+
 response = client.web_search(
-    WebSearchQueryParams(q="python", goggles=[goggle_definition]),
+    WebSearchQueryParams(q="python", goggles=[goggle]),
     method="POST",
 )
 ```
@@ -219,11 +221,28 @@ client = Brave(api_key="your-api-key")
 That default client retries with Brave's documented `X-RateLimit-Reset`,
 `X-RateLimit-Remaining` and `X-RateLimit-Limit` headers.
 
-A retry never waits longer than `RetryConfig.max_delay_seconds` (60 seconds by
-default). If the computed delay is longer, for example because the monthly
-quota is used up and only resets next month, the client raises the HTTP error
-straight away. Pass `max_delay_seconds=None` to wait however long the strategy
-asks.
+Waits requested by the server are capped. If Brave's rate-limit headers (or a
+`Retry-After` header) ask for more than 60 seconds, for example because the
+monthly quota is used up and only resets next month, the client does not sleep
+and raises the HTTP error straight away. Change the limit with
+`max_wait_seconds` on `BraveRateLimitRetryStrategy` and
+`RetryAfterRetryStrategy`, or pass `None` to wait however long the server asks:
+
+```python
+from brave_api.client import Brave
+from brave_api.retries import BraveRateLimitRetryStrategy, RetryConfig
+
+client = Brave(
+    api_key="your-api-key",
+    retry_config=RetryConfig(
+        strategy=BraveRateLimitRetryStrategy(max_wait_seconds=300.0),
+    ),
+)
+```
+
+Delays you choose yourself with `FixedDelayRetryStrategy` or
+`ExponentialBackoffRetryStrategy` are never cancelled. A custom `RetryStrategy`
+can return `None` from `get_delay()` to stop retrying.
 
 ### Disable retries
 
