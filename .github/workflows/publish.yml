@@ -19,6 +19,7 @@ jobs:
         - run: just test
           env:
             BRAVE_API_KEY: ${{ secrets.BRAVE_API_KEY }}
+            BRAVE_ADMIN_API_KEY: ${{ secrets.BRAVE_ADMIN_API_KEY }}
 
   publish:
     needs: test_live
