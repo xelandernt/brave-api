@@ -8,6 +8,7 @@ from brave_api.retries import (
     FixedDelayRetryStrategy,
     RetryAfterRetryStrategy,
     RetryConfig,
+    RetryStrategy,
 )
 from brave_api.web_search.models import WebSearchQueryParams
 from tests.client.fakes import (
@@ -231,11 +232,13 @@ def test_sync_client_does_not_wait_out_an_exhausted_monthly_quota(
     assert len(get.calls) == 1
 
 
-def test_retry_config_max_delay_can_be_disabled_or_validated(
+def test_server_wait_cap_can_be_disabled_and_is_validated(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     with pytest.raises(ValueError):
-        RetryConfig(max_delay_seconds=-1)
+        BraveRateLimitRetryStrategy(max_wait_seconds=-1)
+    with pytest.raises(ValueError):
+        RetryAfterRetryStrategy(max_wait_seconds=-1)
 
     session = niquests.Session()
     get = SyncGetStub(
@@ -248,7 +251,10 @@ def test_retry_config_max_delay_can_be_disabled_or_validated(
     client = Brave(
         api_key="token",
         client=session,
-        retry_config=RetryConfig(max_attempts=2, max_delay_seconds=None),
+        retry_config=RetryConfig(
+            max_attempts=2,
+            strategy=BraveRateLimitRetryStrategy(max_wait_seconds=None),
+        ),
     )
     delays: list[float] = []
     monkeypatch.setattr("brave_api.client.time.sleep", delays.append)
@@ -257,6 +263,158 @@ def test_retry_config_max_delay_can_be_disabled_or_validated(
 
     assert response.parsed_data.type == "search"
     assert delays == [120.0]
+
+
+@pytest.mark.parametrize(
+    ("retry_after", "expected_delays", "expected_calls"),
+    [("60", [60.0], 2), ("61", [], 1)],
+)
+def test_retry_after_longer_than_the_cap_stops_the_retry(
+    monkeypatch: pytest.MonkeyPatch,
+    retry_after: str,
+    expected_delays: list[float],
+    expected_calls: int,
+) -> None:
+    session = niquests.Session()
+    get = SyncGetStub(
+        [
+            FakeResponse(status_code=429, headers={"Retry-After": retry_after}),
+            FakeResponse({"type": "search"}),
+        ]
+    )
+    monkeypatch.setattr(session, "get", get)
+    client = Brave(api_key="token", client=session)
+    delays: list[float] = []
+    monkeypatch.setattr("brave_api.client.time.sleep", delays.append)
+
+    if expected_calls == 1:
+        with pytest.raises(niquests.exceptions.HTTPError):
+            client.web_search(WebSearchQueryParams(q="python"))
+    else:
+        client.web_search(WebSearchQueryParams(q="python"))
+
+    assert delays == expected_delays
+    assert len(get.calls) == expected_calls
+
+
+def test_delays_chosen_by_the_caller_are_never_cancelled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Only waits requested by the server are capped; a long fixed delay is the
+    # caller's own decision, for both status and transport errors.
+    session = niquests.Session()
+    get = SyncGetStub(
+        [
+            FakeResponse(status_code=503),
+            niquests.exceptions.ConnectionError("boom"),
+            FakeResponse({"type": "search"}),
+        ]
+    )
+    monkeypatch.setattr(session, "get", get)
+    client = Brave(
+        api_key="token",
+        client=session,
+        retry_config=RetryConfig(
+            max_attempts=3, strategy=FixedDelayRetryStrategy(delay_seconds=90.0)
+        ),
+    )
+    delays: list[float] = []
+    monkeypatch.setattr("brave_api.client.time.sleep", delays.append)
+
+    response = client.web_search(WebSearchQueryParams(q="python"))
+
+    assert response.parsed_data.type == "search"
+    assert delays == [90.0, 90.0]
+
+
+class _NeverRetry(RetryStrategy):
+    def get_delay(
+        self,
+        attempt: int,
+        *,
+        response: niquests.Response | niquests.AsyncResponse | None = None,
+        error: Exception | None = None,
+    ) -> float | None:
+        return None
+
+
+def test_strategy_returning_none_stops_status_and_transport_retries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = RetryConfig(max_attempts=3, strategy=_NeverRetry())
+    delays: list[float] = []
+    monkeypatch.setattr("brave_api.client.time.sleep", delays.append)
+
+    for first_response, expected_error in (
+        (FakeResponse(status_code=503), niquests.exceptions.HTTPError),
+        (
+            niquests.exceptions.ConnectionError("boom"),
+            niquests.exceptions.ConnectionError,
+        ),
+    ):
+        session = niquests.Session()
+        get = SyncGetStub([first_response, FakeResponse({"type": "search"})])
+        monkeypatch.setattr(session, "get", get)
+        client = Brave(api_key="token", client=session, retry_config=config)
+
+        with pytest.raises(expected_error):
+            client.web_search(WebSearchQueryParams(q="python"))
+
+        assert len(get.calls) == 1
+
+    assert delays == []
+
+
+async def test_async_strategy_returning_none_stops_transport_retries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = niquests.AsyncSession()
+    get = AsyncGetStub(
+        [niquests.exceptions.ConnectionError("boom"), FakeResponse({"type": "search"})]
+    )
+    monkeypatch.setattr(session, "get", get)
+    client = AsyncBrave(
+        api_key="token",
+        client=session,
+        retry_config=RetryConfig(max_attempts=3, strategy=_NeverRetry()),
+    )
+
+    with pytest.raises(niquests.exceptions.ConnectionError):
+        await client.web_search(WebSearchQueryParams(q="python"))
+
+    assert len(get.calls) == 1
+
+
+def test_brave_rate_limit_strategy_falls_back_when_no_window_is_enforced() -> None:
+    headers = {
+        "X-RateLimit-Limit": "0, 0",
+        "X-RateLimit-Remaining": "0, 0",
+        "X-RateLimit-Reset": "1, 1419704",
+    }
+
+    assert BraveRateLimitRetryStrategy._parse_brave_rate_limit_delay(headers) is None
+
+    strategy = BraveRateLimitRetryStrategy(
+        fallback_strategy=FixedDelayRetryStrategy(delay_seconds=7.0)
+    )
+    assert strategy.get_delay(1, response=FakeResponse(headers=headers)) == 7.0  # type: ignore[arg-type]
+
+
+def test_brave_rate_limit_strategy_ignores_a_limit_header_of_another_length() -> None:
+    # Without a usable limit header every window counts as enforced, so the
+    # exhausted monthly window is what the strategy reports...
+    headers = {
+        "X-RateLimit-Limit": "50",
+        "X-RateLimit-Remaining": "0, 0",
+        "X-RateLimit-Reset": "1, 1419704",
+    }
+    assert (
+        BraveRateLimitRetryStrategy._parse_brave_rate_limit_delay(headers) == 1419704.0
+    )
+
+    # ...and the cap then stops the retry instead of sleeping for weeks.
+    strategy = BraveRateLimitRetryStrategy()
+    assert strategy.get_delay(1, response=FakeResponse(headers=headers)) is None  # type: ignore[arg-type]
 
 
 async def test_async_client_does_not_wait_out_an_exhausted_monthly_quota(

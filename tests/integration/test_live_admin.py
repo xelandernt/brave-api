@@ -1,5 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from brave_api import AsyncBraveAdmin, BraveAdmin
 from brave_api.admin import KeyListQueryParams, UsageQueryParams
 from tests.conftest import live_admin
@@ -28,7 +30,7 @@ def test_sync_admin_me_and_key_lists() -> None:
 def test_sync_admin_usage_returns_every_bucket_in_range() -> None:
     admin = BraveAdmin()
     if "usage:read" not in admin.me().parsed_data.scopes:
-        return
+        pytest.skip("Admin key does not have the usage:read scope")
 
     usage = admin.usage(
         UsageQueryParams(
@@ -39,7 +41,9 @@ def test_sync_admin_usage_returns_every_bucket_in_range() -> None:
     ).parsed_data
 
     assert usage.object == "list"
-    assert len(usage.data) == 3
+    # Two days back spans three daily buckets, or four if the day rolls over
+    # between building the request and Brave handling it.
+    assert len(usage.data) in (3, 4)
     assert all(bucket.starting_at is not None for bucket in usage.data)
 
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Collection
 from typing import Final, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 LOCATION_HEADER_NAMES: Final[dict[str, str]] = {
     "lat": "X-Loc-Lat",
@@ -22,8 +22,11 @@ class Location(BaseModel):
     The client's location, sent to Brave as `X-Loc-*` request headers.
 
     Brave uses it to return locally relevant results. Every field is optional;
-    only the ones you set are sent.
+    only the ones you set are sent. Instances are immutable and reject unknown
+    field names, so a typo cannot silently drop the location.
     """
+
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
 
     lat: Optional[float] = Field(
         None, ge=-90, le=90, description="Latitude in degrees."
@@ -63,12 +66,18 @@ class Location(BaseModel):
             value.encode("latin-1")
         except UnicodeEncodeError as error:
             raise ValueError(
-                "Location values are sent as HTTP headers and must be latin-1 "
-                "encodable; use an ASCII transliteration"
+                "Location values are sent as HTTP headers, which Brave reads as "
+                "latin-1 (ISO-8859-1); use a transliteration for other characters"
             ) from error
         if "\r" in value or "\n" in value:
             raise ValueError("Location values cannot contain line breaks")
         return value
+
+    @model_validator(mode="after")
+    def validate_coordinates_are_paired(self) -> Location:
+        if (self.lat is None) != (self.long is None):
+            raise ValueError("lat and long must be provided together")
+        return self
 
     def to_headers(self, fields: Collection[str] | None = None) -> dict[str, str]:
         """Return the `X-Loc-*` headers for the fields that are set.

@@ -275,6 +275,10 @@ class _BraveBase(abc.ABC):
         # A per-call version wins over the client-wide default.
         version = api_version if api_version is not None else self._api_version
         if version is not None:
+            if not version.strip():
+                raise ValueError(
+                    "api_version cannot be empty; omit it to use the endpoint's latest version"
+                )
             headers["Api-Version"] = version
         if extra_headers:
             headers.update(extra_headers)
@@ -358,11 +362,15 @@ class _BraveBase(abc.ABC):
         ):
             return None
 
-        delay = retry_config.strategy.get_delay(attempt, response=response)
-        max_delay = retry_config.max_delay_seconds
-        if max_delay is not None and delay > max_delay:
+        return retry_config.strategy.get_delay(attempt, response=response)
+
+    def _get_error_retry_delay(
+        self, error: Exception, attempt: int, attempts: int
+    ) -> float | None:
+        """Return how long to wait before retrying, or None to re-raise."""
+        if self._retry_config is None or attempt == attempts:
             return None
-        return delay
+        return self._retry_config.strategy.get_delay(attempt, error=error)
 
 
 class _AsyncBraveTransport(_BraveBase):
@@ -418,11 +426,10 @@ class _AsyncBraveTransport(_BraveBase):
                     stream=False,
                 )
             except retryable_exceptions as error:
-                if self._retry_config is None or attempt == attempts:
+                retry_delay = self._get_error_retry_delay(error, attempt, attempts)
+                if retry_delay is None:
                     raise
-                await asyncio.sleep(
-                    self._retry_config.strategy.get_delay(attempt, error=error)
-                )
+                await asyncio.sleep(retry_delay)
                 continue
 
             retry_delay = self._get_status_retry_delay(response, attempt, attempts)
@@ -467,11 +474,10 @@ class _AsyncBraveTransport(_BraveBase):
                     stream=True,
                 )
             except retryable_exceptions as error:
-                if self._retry_config is None or attempt == attempts:
+                retry_delay = self._get_error_retry_delay(error, attempt, attempts)
+                if retry_delay is None:
                     raise
-                await asyncio.sleep(
-                    self._retry_config.strategy.get_delay(attempt, error=error)
-                )
+                await asyncio.sleep(retry_delay)
                 continue
 
             await _buffer_async_streaming_error_response(response)
@@ -520,11 +526,10 @@ class _AsyncBraveTransport(_BraveBase):
                     stream=False,
                 )
             except retryable_exceptions as error:
-                if self._retry_config is None or attempt == attempts:
+                retry_delay = self._get_error_retry_delay(error, attempt, attempts)
+                if retry_delay is None:
                     raise
-                await asyncio.sleep(
-                    self._retry_config.strategy.get_delay(attempt, error=error)
-                )
+                await asyncio.sleep(retry_delay)
                 continue
 
             retry_delay = self._get_status_retry_delay(response, attempt, attempts)
@@ -569,11 +574,10 @@ class _AsyncBraveTransport(_BraveBase):
                     stream=True,
                 )
             except retryable_exceptions as error:
-                if self._retry_config is None or attempt == attempts:
+                retry_delay = self._get_error_retry_delay(error, attempt, attempts)
+                if retry_delay is None:
                     raise
-                await asyncio.sleep(
-                    self._retry_config.strategy.get_delay(attempt, error=error)
-                )
+                await asyncio.sleep(retry_delay)
                 continue
 
             await _buffer_async_streaming_error_response(response)
@@ -919,9 +923,10 @@ class _BraveTransport(_BraveBase):
                     stream=stream,
                 )
             except retryable_exceptions as error:
-                if self._retry_config is None or attempt == attempts:
+                retry_delay = self._get_error_retry_delay(error, attempt, attempts)
+                if retry_delay is None:
                     raise
-                time.sleep(self._retry_config.strategy.get_delay(attempt, error=error))
+                time.sleep(retry_delay)
                 continue
 
             _buffer_streaming_error_response(response, stream=stream)
@@ -972,9 +977,10 @@ class _BraveTransport(_BraveBase):
                     stream=stream,
                 )
             except retryable_exceptions as error:
-                if self._retry_config is None or attempt == attempts:
+                retry_delay = self._get_error_retry_delay(error, attempt, attempts)
+                if retry_delay is None:
                     raise
-                time.sleep(self._retry_config.strategy.get_delay(attempt, error=error))
+                time.sleep(retry_delay)
                 continue
 
             _buffer_streaming_error_response(response, stream=stream)

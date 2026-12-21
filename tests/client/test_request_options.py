@@ -30,8 +30,9 @@ LOCATION = Location(
 
 
 def test_location_only_emits_the_fields_that_are_set() -> None:
-    assert Location(lat=1.5, city="Paris").to_headers() == {
+    assert Location(lat=1.5, long=2.5, city="Paris").to_headers() == {
         "X-Loc-Lat": "1.5",
+        "X-Loc-Long": "2.5",
         "X-Loc-City": "Paris",
     }
     assert LOCATION.to_headers({"lat", "long"}) == {
@@ -40,9 +41,32 @@ def test_location_only_emits_the_fields_that_are_set() -> None:
     }
 
 
+def test_location_rejects_misspelled_fields_and_cannot_be_mutated() -> None:
+    # The local search models call these latitude/longitude; a mix-up must not
+    # silently send a search without location.
+    with pytest.raises(ValidationError):
+        Location.model_validate({"latitude": 1.0, "longitude": 2.0})
+
+    location = Location(city="Paris")
+    with pytest.raises(ValidationError):
+        setattr(location, "city", "Paris\r\nX-Injected: 1")
+
+
+def test_location_normalizes_whitespace_and_pairs_coordinates() -> None:
+    assert Location(city="  Paris ").to_headers() == {"X-Loc-City": "Paris"}
+    assert Location(city="München").to_headers() == {"X-Loc-City": "München"}
+
+    with pytest.raises(ValidationError):
+        Location(lat=1.0)
+    with pytest.raises(ValidationError):
+        Location(long=1.0)
+    with pytest.raises(ValidationError):
+        Location(city="   ")
+
+
 def test_location_rejects_values_that_cannot_be_sent_as_headers() -> None:
     with pytest.raises(ValidationError):
-        Location.model_validate({"lat": 91})
+        Location.model_validate({"lat": 91, "long": 0})
     with pytest.raises(ValidationError):
         Location(country="USA")
     with pytest.raises(ValidationError):
