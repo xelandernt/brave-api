@@ -11,16 +11,16 @@ from brave_api.answers.models import AnswersApiResponse, AnswersRequest
 from brave_api.client import AsyncBrave, Brave
 from brave_api.image_search.models import ImageSearchAPIParams
 from brave_api.llm_context.models import LLMContextQueryParams
-from brave_api.location import Location
 from brave_api.local_search.models import (
     LocalDescriptionsQueryParams,
     LocalSearchQueryParams,
     PlaceSearchApiResponse,
     PlaceSearchQueryParams,
 )
+from brave_api.location import Location
+from brave_api.news_search.models import NewsSearchQueryParams
 from brave_api.response import Response
 from brave_api.rich_search.models import RichSearchQueryParams
-from brave_api.news_search.models import NewsSearchQueryParams
 from brave_api.spellcheck.models import SpellcheckQueryParams
 from brave_api.suggest.models import SuggestSearchQueryParams
 from brave_api.video_search.models import VideoSearchQueryParams
@@ -141,7 +141,7 @@ def _assert_sync_type(
 ) -> None:
     response = _call_sync_live(func, query)
     assert isinstance(response, Response)
-    assert getattr(response.parsed_data, "type") == expected_type
+    assert response.parsed_data.type == expected_type
 
 
 async def _assert_async_type(
@@ -151,7 +151,7 @@ async def _assert_async_type(
 ) -> None:
     response = await _call_async_live(func, query)
     assert isinstance(response, Response)
-    assert getattr(response.parsed_data, "type") == expected_type
+    assert response.parsed_data.type == expected_type
 
 
 def _answers_response_has_content(response: AnswersApiResponse) -> bool:

@@ -14,8 +14,8 @@ from brave_api.suggest.models import SuggestSearchApiResponse, SuggestSearchQuer
 from brave_api.util import (
     validate_date_range,
     validate_freshness,
-    validate_result_filter,
     validate_location_ids,
+    validate_result_filter,
 )
 from brave_api.video_search.models import VideoSearchQueryParams
 

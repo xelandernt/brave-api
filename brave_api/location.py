@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection
-from typing import Final, Optional
+from typing import Final
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -28,38 +28,36 @@ class Location(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
 
-    lat: Optional[float] = Field(
-        None, ge=-90, le=90, description="Latitude in degrees."
-    )
-    long: Optional[float] = Field(
+    lat: float | None = Field(None, ge=-90, le=90, description="Latitude in degrees.")
+    long: float | None = Field(
         None, ge=-180, le=180, description="Longitude in degrees."
     )
-    timezone: Optional[str] = Field(
+    timezone: str | None = Field(
         None, min_length=1, description="IANA timezone, e.g. America/New_York."
     )
-    city: Optional[str] = Field(None, min_length=1, description="Generic city name.")
-    state: Optional[str] = Field(
+    city: str | None = Field(None, min_length=1, description="Generic city name.")
+    state: str | None = Field(
         None,
         min_length=1,
         max_length=3,
         description="State or region code (first-level ISO 3166-2 subdivision).",
     )
-    state_name: Optional[str] = Field(
+    state_name: str | None = Field(
         None, min_length=1, description="State or region name."
     )
-    country: Optional[str] = Field(
+    country: str | None = Field(
         None,
         min_length=2,
         max_length=2,
         description="Two letter country code (ISO 3166-1 alpha-2).",
     )
-    postal_code: Optional[str] = Field(None, min_length=1, description="Postal code.")
+    postal_code: str | None = Field(None, min_length=1, description="Postal code.")
 
     @field_validator(
         "timezone", "city", "state", "state_name", "country", "postal_code"
     )
     @classmethod
-    def validate_header_safe(cls, value: Optional[str]) -> Optional[str]:
+    def validate_header_safe(cls, value: str | None) -> str | None:
         if value is None:
             return value
         try:

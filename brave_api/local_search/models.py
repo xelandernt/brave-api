@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from typing import Optional
-
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from brave_api.util import (
@@ -22,27 +20,27 @@ from brave_api.web_search.models import (
 class LocationDescription(BaseModel):
     type: str = "local_description"
     id: str
-    description: Optional[str] = None
+    description: str | None = None
 
 
 class LocalPoiSearchApiResponse(BaseModel):
     type: str = "local_pois"
-    results: Optional[list[Optional[LocationResult]]] = None
+    results: list[LocationResult | None] | None = None
 
 
 class LocalDescriptionsSearchApiResponse(BaseModel):
     type: str = "local_descriptions"
-    results: Optional[list[Optional[LocationDescription]]] = None
+    results: list[LocationDescription | None] | None = None
 
 
 class ResolvedLocation(BaseModel):
     model_config = ConfigDict(extra="allow")
 
-    name: Optional[str] = None
-    country: Optional[str] = None
-    coordinates: Optional[list[float]] = None
-    latitude: Optional[float] = None
-    longitude: Optional[float] = None
+    name: str | None = None
+    country: str | None = None
+    coordinates: list[float] | None = None
+    latitude: float | None = None
+    longitude: float | None = None
 
 
 class PlaceAreaResult(BaseModel):
@@ -50,11 +48,11 @@ class PlaceAreaResult(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    type: Optional[str] = None
-    name: Optional[str] = None
-    country: Optional[str] = None
-    coordinates: Optional[list[float]] = None
-    thumbnail: Optional[Thumbnail] = None
+    type: str | None = None
+    name: str | None = None
+    country: str | None = None
+    coordinates: list[float] | None = None
+    thumbnail: Thumbnail | None = None
 
 
 class PlaceAddressResult(BaseModel):
@@ -62,31 +60,31 @@ class PlaceAddressResult(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    type: Optional[str] = None
-    name: Optional[str] = None
-    coordinates: Optional[list[float]] = None
-    pois: Optional[list[LocationResult]] = None
-    pois_nearby: Optional[list[LocationResult]] = None
-    zoom_level: Optional[int] = None
-    distance: Optional[Unit] = None
-    postal_address: Optional[PostalAddress] = None
+    type: str | None = None
+    name: str | None = None
+    coordinates: list[float] | None = None
+    pois: list[LocationResult] | None = None
+    pois_nearby: list[LocationResult] | None = None
+    zoom_level: int | None = None
+    distance: Unit | None = None
+    postal_address: PostalAddress | None = None
 
 
 class PlaceSearchApiResponse(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     type: str = "locations"
-    query: Optional[Query] = None
-    results: Optional[list[LocationResult]] = None
-    cities: Optional[list[PlaceAreaResult]] = None
-    countries: Optional[list[PlaceAreaResult]] = None
-    regions: Optional[list[PlaceAreaResult]] = None
-    neighborhoods: Optional[list[PlaceAreaResult]] = None
-    addresses: Optional[list[PlaceAddressResult]] = None
-    streets: Optional[list[PlaceAddressResult]] = None
-    mixed: Optional[list[ResultReference]] = None
-    location: Optional[ResolvedLocation] = None
-    resolved_location: Optional[ResolvedLocation] = None
+    query: Query | None = None
+    results: list[LocationResult] | None = None
+    cities: list[PlaceAreaResult] | None = None
+    countries: list[PlaceAreaResult] | None = None
+    regions: list[PlaceAreaResult] | None = None
+    neighborhoods: list[PlaceAreaResult] | None = None
+    addresses: list[PlaceAddressResult] | None = None
+    streets: list[PlaceAddressResult] | None = None
+    mixed: list[ResultReference] | None = None
+    location: ResolvedLocation | None = None
+    resolved_location: ResolvedLocation | None = None
 
 
 class LocalSearchQueryParams(BaseModel):
@@ -102,16 +100,16 @@ class LocalSearchQueryParams(BaseModel):
         max_length=20,
         description="List of 1 to 20 non-empty unique location IDs.",
     )
-    search_lang: Optional[str] = Field(
+    search_lang: str | None = Field(
         "en",
         min_length=2,
         description="2+ character language code. See language codes list.",
     )
-    ui_lang: Optional[str] = Field(
+    ui_lang: str | None = Field(
         "en-US",
         description="Format <language_code>-<country_code> (see RFC9110 and UI language codes list).",
     )
-    units: Optional[str] = Field(
+    units: str | None = Field(
         None,
         pattern="^(metric|imperial)$",
         description="Measurement units: metric, imperial.",
@@ -142,7 +140,7 @@ class LocalDescriptionsQueryParams(BaseModel):
 class PlaceSearchQueryParams(BaseModel):
     """Validated query parameters for `/local/place_search`."""
 
-    q: Optional[str] = Field(
+    q: str | None = Field(
         None,
         max_length=400,
         description=(
@@ -150,24 +148,24 @@ class PlaceSearchQueryParams(BaseModel):
             "string to explore general places in the given area."
         ),
     )
-    latitude: Optional[float] = Field(
+    latitude: float | None = Field(
         None,
         ge=-90,
         le=90,
         description="Latitude of the geographical coordinates.",
     )
-    longitude: Optional[float] = Field(
+    longitude: float | None = Field(
         None,
         ge=-180,
         le=180,
         description="Longitude of the geographical coordinates.",
     )
-    location: Optional[str] = Field(
+    location: str | None = Field(
         None,
         min_length=1,
         description="Location string used instead of latitude and longitude.",
     )
-    radius: Optional[float] = Field(
+    radius: float | None = Field(
         None,
         ge=0,
         description=(
@@ -175,56 +173,56 @@ class PlaceSearchQueryParams(BaseModel):
             "closer to the coordinates are preferred; it is not a hard cut-off."
         ),
     )
-    count: Optional[int] = Field(
+    count: int | None = Field(
         20,
         ge=1,
         le=100,
         description="Number of results to return (max 100).",
     )
-    country: Optional[str] = Field(
+    country: str | None = Field(
         "US",
         min_length=2,
         max_length=3,
         description="2 character country code used to scope the search, or ALL.",
     )
-    search_lang: Optional[str] = Field(
+    search_lang: str | None = Field(
         "en",
         min_length=2,
         description="2+ character language code for the result language.",
     )
-    ui_lang: Optional[str] = Field(
+    ui_lang: str | None = Field(
         "en-US",
         description="Preferred UI language in the response.",
     )
-    units: Optional[str] = Field(
+    units: str | None = Field(
         "metric",
         pattern="^(metric|imperial)$",
         description="Measurement units: metric or imperial.",
     )
-    safesearch: Optional[str] = Field(
+    safesearch: str | None = Field(
         "strict",
         pattern="^(off|moderate|strict)$",
         description="Adult content filter: off, moderate, strict.",
     )
-    spellcheck: Optional[bool] = Field(
+    spellcheck: bool | None = Field(
         True,
         description="Whether to apply spellcheck before executing the search.",
     )
-    geoloc: Optional[str] = Field(
+    geoloc: str | None = Field(
         None,
         description="Optional geolocation token used to refine results.",
     )
 
     @field_validator("q")
     @classmethod
-    def validate_q_word_limit(cls, value: Optional[str]) -> Optional[str]:
+    def validate_q_word_limit(cls, value: str | None) -> str | None:
         if value in (None, ""):
             return value
         return validate_query_word_limit(value)
 
     @field_validator("country")
     @classmethod
-    def validate_country(cls, value: Optional[str]) -> Optional[str]:
+    def validate_country(cls, value: str | None) -> str | None:
         return validate_country_code(value)
 
     @model_validator(mode="after")

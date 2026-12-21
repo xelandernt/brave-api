@@ -1,5 +1,6 @@
+from typing import Literal
+
 from pydantic import BaseModel, Field, field_validator
-from typing import Optional, List, Literal
 
 from brave_api.util import validate_country_code
 
@@ -11,24 +12,24 @@ class SuggestSearchQueryParams(BaseModel):
         max_length=400,
         description="The user’s suggest search query term, cannot be empty. Max length 400.",
     )
-    country: Optional[str] = Field(
+    country: str | None = Field(
         default="US",
         min_length=2,
         max_length=3,
         description="2 character country code (e.g., 'US'), or ALL for worldwide.",
     )
-    lang: Optional[str] = Field(
+    lang: str | None = Field(
         default="en",
         min_length=2,
         description="The language code, 2 or more characters (e.g., 'en').",
     )
-    count: Optional[int] = Field(
+    count: int | None = Field(
         default=5,
         ge=1,
         le=20,
         description="How many suggestions to return (1-20). Default is 5.",
     )
-    rich: Optional[bool] = Field(
+    rich: bool | None = Field(
         default=False, description="Whether to enhance suggestions with rich results."
     )
 
@@ -41,12 +42,12 @@ class SuggestSearchQueryParams(BaseModel):
 
     @field_validator("country")
     @classmethod
-    def country_code_length(cls, v: Optional[str]) -> Optional[str]:
+    def country_code_length(cls, v: str | None) -> str | None:
         return validate_country_code(v)
 
     @field_validator("lang")
     @classmethod
-    def lang_min_length(cls, v: Optional[str]) -> Optional[str]:
+    def lang_min_length(cls, v: str | None) -> str | None:
         if v is not None and len(v) < 2:
             raise ValueError("Language code must be at least 2 characters long.")
         return v
@@ -58,22 +59,18 @@ class Query(BaseModel):
 
 class SuggestResult(BaseModel):
     query: str = Field(..., description="Suggested query completion.")
-    type: Optional[str] = Field(
+    type: str | None = Field(
         None,
         description="Kind of rich suggestion, e.g. query, entity or calculator.",
     )
-    is_entity: Optional[bool] = Field(
+    is_entity: bool | None = Field(
         None, description="Whether the suggested enriched query is an entity."
     )
-    title: Optional[str] = Field(
-        None, description="The suggested query enriched title."
-    )
-    description: Optional[str] = Field(
+    title: str | None = Field(None, description="The suggested query enriched title.")
+    description: str | None = Field(
         None, description="The suggested query enriched description."
     )
-    img: Optional[str] = Field(
-        None, description="The suggested query enriched image URL."
-    )
+    img: str | None = Field(None, description="The suggested query enriched image URL.")
 
 
 class SuggestSearchApiResponse(BaseModel):
@@ -86,7 +83,7 @@ class SuggestSearchApiResponse(BaseModel):
         ...,
         description="Suggest search query string. Only the original query is returned.",
     )
-    results: List[SuggestResult] = Field(
+    results: list[SuggestResult] = Field(
         default_factory=list,
         description="The list of suggestions for the given query.",
     )

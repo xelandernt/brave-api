@@ -20,7 +20,6 @@ from brave_api.answers.models import (
 from brave_api.constants import BRAVE_API_KEY_ENV_VAR
 from brave_api.image_search.models import ImageSearchAPIParams, ImageSearchApiResponse
 from brave_api.llm_context.models import LLMContextApiResponse, LLMContextQueryParams
-from brave_api.location import Location
 from brave_api.local_search.models import (
     LocalDescriptionsQueryParams,
     LocalDescriptionsSearchApiResponse,
@@ -29,6 +28,7 @@ from brave_api.local_search.models import (
     PlaceSearchApiResponse,
     PlaceSearchQueryParams,
 )
+from brave_api.location import Location
 from brave_api.news_search.models import NewsSearchApiResponse, NewsSearchQueryParams
 from brave_api.response import AsyncResponse, Response
 from brave_api.retries import RetryConfig

@@ -12,8 +12,8 @@ from brave_api.retries import (
 )
 from brave_api.web_search.models import WebSearchQueryParams
 from tests.client.fakes import (
-    FakeResponse,
     AsyncGetStub,
+    FakeResponse,
     SyncGetStub,
 )
 

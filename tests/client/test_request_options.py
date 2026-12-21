@@ -49,7 +49,7 @@ def test_location_rejects_misspelled_fields_and_cannot_be_mutated() -> None:
 
     location = Location(city="Paris")
     with pytest.raises(ValidationError):
-        setattr(location, "city", "Paris\r\nX-Injected: 1")
+        location.city = "Paris\r\nX-Injected: 1"  # type: ignore[misc]
 
 
 def test_location_normalizes_whitespace_and_pairs_coordinates() -> None:

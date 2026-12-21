@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Literal, Optional
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -10,18 +10,18 @@ class AnswersWebSearchOptions(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    country: Optional[str] = Field(None, min_length=2, max_length=2)
-    language: Optional[str] = Field(None, min_length=2)
-    safesearch: Optional[str] = Field(None, pattern="^(off|moderate|strict)$")
-    enable_entities: Optional[bool] = Field(None)
-    enable_citations: Optional[bool] = Field(None)
-    enable_research: Optional[bool] = Field(None)
-    research_allow_thinking: Optional[bool] = Field(None)
-    research_maximum_number_of_tokens_per_query: Optional[int] = Field(None, ge=1)
-    research_maximum_number_of_queries: Optional[int] = Field(None, ge=1)
-    research_maximum_number_of_iterations: Optional[int] = Field(None, ge=1)
-    research_maximum_number_of_seconds: Optional[int] = Field(None, ge=1)
-    research_maximum_number_of_results_per_query: Optional[int] = Field(None, ge=1)
+    country: str | None = Field(None, min_length=2, max_length=2)
+    language: str | None = Field(None, min_length=2)
+    safesearch: str | None = Field(None, pattern="^(off|moderate|strict)$")
+    enable_entities: bool | None = Field(None)
+    enable_citations: bool | None = Field(None)
+    enable_research: bool | None = Field(None)
+    research_allow_thinking: bool | None = Field(None)
+    research_maximum_number_of_tokens_per_query: int | None = Field(None, ge=1)
+    research_maximum_number_of_queries: int | None = Field(None, ge=1)
+    research_maximum_number_of_iterations: int | None = Field(None, ge=1)
+    research_maximum_number_of_seconds: int | None = Field(None, ge=1)
+    research_maximum_number_of_results_per_query: int | None = Field(None, ge=1)
 
 
 class AnswersInputMessage(BaseModel):
@@ -39,12 +39,12 @@ class AnswersRequest(AnswersWebSearchOptions):
     model_config = ConfigDict(extra="allow")
 
     messages: list[AnswersInputMessage] = Field(..., min_length=1)
-    model: Optional[Literal["brave", "brave-pro"]] = None
-    max_completion_tokens: Optional[int] = Field(None, ge=1)
-    metadata: Optional[dict[str, object]] = None
-    seed: Optional[int] = None
-    stream: Optional[bool] = None
-    web_search_options: Optional[AnswersWebSearchOptions] = None
+    model: Literal["brave", "brave-pro"] | None = None
+    max_completion_tokens: int | None = Field(None, ge=1)
+    metadata: dict[str, object] | None = None
+    seed: int | None = None
+    stream: bool | None = None
+    web_search_options: AnswersWebSearchOptions | None = None
 
 
 class AnswersOutputMessage(BaseModel):
@@ -52,8 +52,8 @@ class AnswersOutputMessage(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    role: Optional[str] = None
-    content: Optional[str | list[dict[str, object]]] = None
+    role: str | None = None
+    content: str | list[dict[str, object]] | None = None
 
 
 class AnswersDelta(BaseModel):
@@ -61,8 +61,8 @@ class AnswersDelta(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    role: Optional[str] = None
-    content: Optional[str | list[dict[str, object]]] = None
+    role: str | None = None
+    content: str | list[dict[str, object]] | None = None
 
 
 class AnswersChoice(BaseModel):
@@ -70,10 +70,10 @@ class AnswersChoice(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    index: Optional[int] = None
-    message: Optional[AnswersOutputMessage] = None
-    delta: Optional[AnswersDelta] = None
-    finish_reason: Optional[str] = None
+    index: int | None = None
+    message: AnswersOutputMessage | None = None
+    delta: AnswersDelta | None = None
+    finish_reason: str | None = None
 
 
 class AnswersCompletionTokensDetails(BaseModel):
@@ -81,7 +81,7 @@ class AnswersCompletionTokensDetails(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    reasoning_tokens: Optional[int] = None
+    reasoning_tokens: int | None = None
 
 
 class AnswersUsage(BaseModel):
@@ -89,12 +89,12 @@ class AnswersUsage(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    prompt_tokens: Optional[int] = None
-    completion_tokens: Optional[int] = None
-    total_tokens: Optional[int] = None
-    input_tokens: Optional[int] = None
-    output_tokens: Optional[int] = None
-    completion_tokens_details: Optional[AnswersCompletionTokensDetails] = None
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    total_tokens: int | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    completion_tokens_details: AnswersCompletionTokensDetails | None = None
 
 
 class AnswersApiResponse(BaseModel):
@@ -102,20 +102,20 @@ class AnswersApiResponse(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    id: Optional[str] = None
-    object: Optional[str] = None
-    created: Optional[int] = None
-    model: Optional[Literal["brave", "brave-pro"]] = None
-    system_fingerprint: Optional[str] = None
+    id: str | None = None
+    object: str | None = None
+    created: int | None = None
+    model: Literal["brave", "brave-pro"] | None = None
+    system_fingerprint: str | None = None
     choices: list[AnswersChoice] = Field(default_factory=list)
-    usage: Optional[AnswersUsage] = None
+    usage: AnswersUsage | None = None
 
 
 class AnswersStreamingEvent(BaseModel):
     """A single parsed line from the answers streaming endpoint."""
 
     raw: str
-    event: Optional[str] = None
-    text: Optional[str] = None
+    event: str | None = None
+    text: str | None = None
     done: bool = False
-    chunk: Optional[AnswersApiResponse] = None
+    chunk: AnswersApiResponse | None = None

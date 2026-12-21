@@ -1,6 +1,5 @@
 import re
 from datetime import datetime
-from typing import Optional, List
 
 _VALID_WEB_RESULT_FILTERS = {
     "discussions",
@@ -22,7 +21,7 @@ def validate_query_word_limit(v: str, limit: int = 50) -> str:
     return v
 
 
-def validate_country_code(v: Optional[str]) -> Optional[str]:
+def validate_country_code(v: str | None) -> str | None:
     if v is not None and v != "ALL" and len(v) != 2:
         raise ValueError("Country code must be 2 characters or ALL")
     return v
@@ -42,7 +41,7 @@ def validate_date_range(v: str) -> bool:
     return True
 
 
-def validate_freshness(v: Optional[str]) -> Optional[str]:
+def validate_freshness(v: str | None) -> str | None:
     if v is None:
         return v
     if v == "":
@@ -54,7 +53,7 @@ def validate_freshness(v: Optional[str]) -> Optional[str]:
     )
 
 
-def validate_result_filter(v: Optional[str]) -> Optional[str]:
+def validate_result_filter(v: str | None) -> str | None:
     if v is None:
         return v
 
@@ -71,7 +70,7 @@ def validate_result_filter(v: Optional[str]) -> Optional[str]:
     return ",".join(filters)
 
 
-def validate_location_ids(v: List[str]) -> List[str]:
+def validate_location_ids(v: list[str]) -> list[str]:
     if not v:
         raise ValueError("At least one location id is required")
     if any(not item.strip() for item in v):

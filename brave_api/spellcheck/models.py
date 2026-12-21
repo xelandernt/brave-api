@@ -1,4 +1,4 @@
-from typing import List, Literal, Optional
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -7,8 +7,8 @@ from brave_api.util import validate_country_code, validate_query_word_limit
 
 class SpellcheckQueryParams(BaseModel):
     q: str = Field(..., min_length=1, max_length=400)
-    lang: Optional[str] = Field("en", min_length=2)
-    country: Optional[str] = Field("US", min_length=2, max_length=3)
+    lang: str | None = Field("en", min_length=2)
+    country: str | None = Field("US", min_length=2, max_length=3)
 
     @field_validator("q")
     @classmethod
@@ -17,7 +17,7 @@ class SpellcheckQueryParams(BaseModel):
 
     @field_validator("country")
     @classmethod
-    def validate_country(cls, v: Optional[str]) -> Optional[str]:
+    def validate_country(cls, v: str | None) -> str | None:
         return validate_country_code(v)
 
 
@@ -38,4 +38,4 @@ class SpellcheckApiResponse(BaseModel):
 
     type: Literal["spellcheck"]
     query: SpellcheckQuery
-    results: List[SpellcheckResult] = Field(default_factory=list)
+    results: list[SpellcheckResult] = Field(default_factory=list)

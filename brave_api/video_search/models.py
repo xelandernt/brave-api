@@ -1,4 +1,4 @@
-from typing import List, Literal, Optional
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -15,19 +15,19 @@ from brave_api.web_search.models import (
 
 class VideoSearchQueryParams(BaseModel):
     q: str = Field(..., min_length=1, max_length=400)
-    search_lang: Optional[str] = Field("en", min_length=2)
-    ui_lang: Optional[str] = Field("en-US")
-    country: Optional[str] = Field("US", min_length=2, max_length=3)
-    safesearch: Optional[Literal["off", "moderate", "strict"]] = Field("moderate")
-    count: Optional[int] = Field(20, ge=1, le=50)
-    offset: Optional[int] = Field(0, ge=0, le=9)
-    spellcheck: Optional[bool] = Field(True)
-    freshness: Optional[str] = Field(None)
-    operators: Optional[bool] = Field(True)
-    include_fetch_metadata: Optional[bool] = Field(
+    search_lang: str | None = Field("en", min_length=2)
+    ui_lang: str | None = Field("en-US")
+    country: str | None = Field("US", min_length=2, max_length=3)
+    safesearch: Literal["off", "moderate", "strict"] | None = Field("moderate")
+    count: int | None = Field(20, ge=1, le=50)
+    offset: int | None = Field(0, ge=0, le=9)
+    spellcheck: bool | None = Field(True)
+    freshness: str | None = Field(None)
+    operators: bool | None = Field(True)
+    include_fetch_metadata: bool | None = Field(
         None, description="Include `fetched_content_timestamp` in each result."
     )
-    operators_fallback: Optional[bool] = Field(
+    operators_fallback: bool | None = Field(
         None,
         description=(
             "Try relaxed search operator matching first, falling back to the "
@@ -42,12 +42,12 @@ class VideoSearchQueryParams(BaseModel):
 
     @field_validator("freshness")
     @classmethod
-    def validate_freshness(cls, v: Optional[str]) -> Optional[str]:
+    def validate_freshness(cls, v: str | None) -> str | None:
         return validate_freshness(v)
 
     @field_validator("country")
     @classmethod
-    def validate_country(cls, v: Optional[str]) -> Optional[str]:
+    def validate_country(cls, v: str | None) -> str | None:
         return validate_country_code(v)
 
 
@@ -60,5 +60,5 @@ class VideoSearchApiResponse(BaseModel):
 
     type: Literal["videos"]
     query: Query
-    results: List[VideoResult] = Field(default_factory=list)
-    extra: Optional[VideoSearchExtra] = None
+    results: list[VideoResult] = Field(default_factory=list)
+    extra: VideoSearchExtra | None = None

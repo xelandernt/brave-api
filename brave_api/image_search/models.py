@@ -1,4 +1,4 @@
-from typing import Literal, Optional
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -13,29 +13,29 @@ class ImageSearchAPIParams(BaseModel):
         max_length=400,
         description="The user's search query term. Maximum of 400 characters and 50 words.",
     )
-    country: Optional[str] = Field(
+    country: str | None = Field(
         "US",
         min_length=2,
         max_length=3,
         description="2 character country code or ALL for worldwide results.",
     )
-    search_lang: Optional[str] = Field(
+    search_lang: str | None = Field(
         "en",
         min_length=2,
         max_length=10,
         description="Language code, defaults to 'en'.",
     )
-    count: Optional[int] = Field(
+    count: int | None = Field(
         50,
         ge=1,
         le=200,
         description="Number of results returned, defaults to 50, max 200.",
     )
-    safesearch: Optional[Literal["off", "strict"]] = Field(
+    safesearch: Literal["off", "strict"] | None = Field(
         "strict",
         description="Filters search results for adult content ('off', 'strict').",
     )
-    spellcheck: Optional[bool] = Field(
+    spellcheck: bool | None = Field(
         True, description="Whether to spellcheck the provided query."
     )
 
@@ -46,41 +46,41 @@ class ImageSearchAPIParams(BaseModel):
 
     @field_validator("country")
     @classmethod
-    def country_code_length(cls, v: Optional[str]) -> Optional[str]:
+    def country_code_length(cls, v: str | None) -> str | None:
         return validate_country_code(v)
 
 
 class ImageThumbnail(BaseModel):
-    src: Optional[str] = None
-    original: Optional[str] = None
-    width: Optional[int] = None
-    height: Optional[int] = None
+    src: str | None = None
+    original: str | None = None
+    width: int | None = None
+    height: int | None = None
 
 
 class ImageProperties(BaseModel):
-    url: Optional[str] = None
-    placeholder: Optional[str] = None
-    height: Optional[int] = None
-    width: Optional[int] = None
+    url: str | None = None
+    placeholder: str | None = None
+    height: int | None = None
+    width: int | None = None
 
 
 class ImageSearchQuery(BaseModel):
     original: str
-    altered: Optional[str] = None
-    spellcheck_off: Optional[bool] = None
-    show_strict_warning: Optional[bool] = None
+    altered: str | None = None
+    spellcheck_off: bool | None = None
+    show_strict_warning: bool | None = None
 
 
 class ImageResult(BaseModel):
     type: str = "image_result"
-    title: Optional[str] = None
-    url: Optional[str] = None
-    source: Optional[str] = None
-    page_fetched: Optional[str] = None
-    thumbnail: Optional[ImageThumbnail] = None
-    properties: Optional[ImageProperties] = None
-    meta_url: Optional[MetaUrl] = None
-    confidence: Optional[str] = Field(
+    title: str | None = None
+    url: str | None = None
+    source: str | None = None
+    page_fetched: str | None = None
+    thumbnail: ImageThumbnail | None = None
+    properties: ImageProperties | None = None
+    meta_url: MetaUrl | None = None
+    confidence: str | None = Field(
         None, description="Relevance confidence: low, medium or high."
     )
 
@@ -95,4 +95,4 @@ class ImageSearchApiResponse(BaseModel):
     type: Literal["images"]
     query: ImageSearchQuery
     results: list[ImageResult]
-    extra: Optional[ImageSearchExtra] = None
+    extra: ImageSearchExtra | None = None
