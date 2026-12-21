@@ -295,6 +295,25 @@ class _BraveBase(abc.ABC):
             and self._retry_config.should_retry_status(status_code)
         )
 
+    def _get_status_retry_delay(
+        self,
+        response: niquests.Response | niquests.AsyncResponse,
+        attempt: int,
+        attempts: int,
+    ) -> float | None:
+        """Return how long to wait before retrying, or None to not retry."""
+        retry_config = self._retry_config
+        if retry_config is None or not self._should_retry_status(
+            response.status_code, attempt, attempts
+        ):
+            return None
+
+        delay = retry_config.strategy.get_delay(attempt, response=response)
+        max_delay = retry_config.max_delay_seconds
+        if max_delay is not None and delay > max_delay:
+            return None
+        return delay
+
 
 class AsyncBrave(_BraveBase):
     """Async Brave Search API client backed by `niquests.AsyncSession`."""
@@ -348,15 +367,9 @@ class AsyncBrave(_BraveBase):
                 )
                 continue
 
-            retry_config = self._retry_config
-            if retry_config is not None and self._should_retry_status(
-                response.status_code,
-                attempt,
-                attempts,
-            ):
-                await asyncio.sleep(
-                    retry_config.strategy.get_delay(attempt, response=response)
-                )
+            retry_delay = self._get_status_retry_delay(response, attempt, attempts)
+            if retry_delay is not None:
+                await asyncio.sleep(retry_delay)
                 continue
 
             response.raise_for_status()
@@ -397,15 +410,9 @@ class AsyncBrave(_BraveBase):
                 continue
 
             await _buffer_async_streaming_error_response(response)
-            retry_config = self._retry_config
-            if retry_config is not None and self._should_retry_status(
-                response.status_code,
-                attempt,
-                attempts,
-            ):
-                await asyncio.sleep(
-                    retry_config.strategy.get_delay(attempt, response=response)
-                )
+            retry_delay = self._get_status_retry_delay(response, attempt, attempts)
+            if retry_delay is not None:
+                await asyncio.sleep(retry_delay)
                 continue
 
             response.raise_for_status()
@@ -447,15 +454,9 @@ class AsyncBrave(_BraveBase):
                 )
                 continue
 
-            retry_config = self._retry_config
-            if retry_config is not None and self._should_retry_status(
-                response.status_code,
-                attempt,
-                attempts,
-            ):
-                await asyncio.sleep(
-                    retry_config.strategy.get_delay(attempt, response=response)
-                )
+            retry_delay = self._get_status_retry_delay(response, attempt, attempts)
+            if retry_delay is not None:
+                await asyncio.sleep(retry_delay)
                 continue
 
             response.raise_for_status()
@@ -496,15 +497,9 @@ class AsyncBrave(_BraveBase):
                 continue
 
             await _buffer_async_streaming_error_response(response)
-            retry_config = self._retry_config
-            if retry_config is not None and self._should_retry_status(
-                response.status_code,
-                attempt,
-                attempts,
-            ):
-                await asyncio.sleep(
-                    retry_config.strategy.get_delay(attempt, response=response)
-                )
+            retry_delay = self._get_status_retry_delay(response, attempt, attempts)
+            if retry_delay is not None:
+                await asyncio.sleep(retry_delay)
                 continue
 
             response.raise_for_status()
@@ -728,13 +723,9 @@ class Brave(_BraveBase):
                 continue
 
             _buffer_streaming_error_response(response, stream=stream)
-            retry_config = self._retry_config
-            if retry_config is not None and self._should_retry_status(
-                response.status_code,
-                attempt,
-                attempts,
-            ):
-                time.sleep(retry_config.strategy.get_delay(attempt, response=response))
+            retry_delay = self._get_status_retry_delay(response, attempt, attempts)
+            if retry_delay is not None:
+                time.sleep(retry_delay)
                 continue
 
             response.raise_for_status()
@@ -778,13 +769,9 @@ class Brave(_BraveBase):
                 continue
 
             _buffer_streaming_error_response(response, stream=stream)
-            retry_config = self._retry_config
-            if retry_config is not None and self._should_retry_status(
-                response.status_code,
-                attempt,
-                attempts,
-            ):
-                time.sleep(retry_config.strategy.get_delay(attempt, response=response))
+            retry_delay = self._get_status_retry_delay(response, attempt, attempts)
+            if retry_delay is not None:
+                time.sleep(retry_delay)
                 continue
 
             response.raise_for_status()

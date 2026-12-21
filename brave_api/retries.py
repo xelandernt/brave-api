@@ -17,6 +17,7 @@ DEFAULT_RETRYABLE_EXCEPTIONS: Final[tuple[type[Exception], ...]] = (
     niquests.exceptions.ReadTimeout,
     niquests.exceptions.Timeout,
 )
+DEFAULT_MAX_RETRY_DELAY_SECONDS: Final[float] = 60.0
 BRAVE_RATE_LIMIT_VALUE_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"\s*(?P<value>-?\d+(?:\.\d+)?)\s*(?:,|$)"
 )
@@ -151,6 +152,24 @@ class BraveRateLimitRetryStrategy(RetryStrategy):
         if reset_values is None or not reset_values:
             return None
 
+        # A limit of 0 means "no quota for this window" (e.g. plans without a
+        # monthly request quota). Brave reports 0 remaining for such windows, so
+        # they must not be mistaken for an exhausted one.
+        enforced = [True] * len(reset_values)
+        limit_header = headers.get("X-RateLimit-Limit")
+        if isinstance(limit_header, str):
+            limit_values = cls._parse_rate_limit_header(limit_header)
+            if limit_values is not None and len(limit_values) == len(reset_values):
+                enforced = [limit_value > 0 for limit_value in limit_values]
+
+        enforced_reset_values = [
+            reset_value
+            for reset_value, is_enforced in zip(reset_values, enforced, strict=True)
+            if is_enforced
+        ]
+        if not enforced_reset_values:
+            return None
+
         remaining_header = headers.get("X-RateLimit-Remaining")
         if isinstance(remaining_header, str):
             remaining_values = cls._parse_rate_limit_header(remaining_header)
@@ -159,15 +178,15 @@ class BraveRateLimitRetryStrategy(RetryStrategy):
             ):
                 exhausted_windows = [
                     reset_value
-                    for remaining_value, reset_value in zip(
-                        remaining_values, reset_values, strict=True
+                    for remaining_value, reset_value, is_enforced in zip(
+                        remaining_values, reset_values, enforced, strict=True
                     )
-                    if remaining_value <= 0
+                    if is_enforced and remaining_value <= 0
                 ]
                 if exhausted_windows:
                     return max(exhausted_windows)
 
-        return min(reset_values)
+        return min(enforced_reset_values)
 
     def get_delay(
         self,
@@ -196,10 +215,16 @@ class RetryConfig:
     retryable_exceptions: tuple[type[Exception], ...] = field(
         default_factory=lambda: DEFAULT_RETRYABLE_EXCEPTIONS
     )
+    # A retryable response whose computed delay exceeds this is not retried and
+    # raises instead (e.g. an exhausted monthly quota resets in days, not
+    # seconds). Set to None to wait however long the strategy asks.
+    max_delay_seconds: float | None = DEFAULT_MAX_RETRY_DELAY_SECONDS
 
     def __post_init__(self) -> None:
         if self.max_attempts < 1:
             raise ValueError("max_attempts must be >= 1")
+        if self.max_delay_seconds is not None and self.max_delay_seconds < 0:
+            raise ValueError("max_delay_seconds must be non-negative")
 
     def should_retry_status(self, status_code: int) -> bool:
         return status_code in self.retryable_status_codes
