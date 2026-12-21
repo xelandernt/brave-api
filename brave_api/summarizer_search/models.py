@@ -1,5 +1,3 @@
-from typing import Optional
-
 from pydantic import BaseModel, ConfigDict, Field
 
 from brave_api.web_search.models import Thumbnail
@@ -9,15 +7,15 @@ class SummarizerQueryParams(BaseModel):
     """Shared query parameters for Brave summarizer endpoints."""
 
     key: str = Field(..., min_length=1)
-    inline_references: Optional[bool] = Field(None)
-    entity_info: Optional[bool] = Field(None)
+    inline_references: bool | None = Field(None)
+    entity_info: bool | None = Field(None)
 
 
 class SummarizerEntityInfoQueryParams(BaseModel):
     """Query parameters for `/summarizer/entity_info`."""
 
     key: str = Field(..., min_length=1)
-    entity: Optional[str] = Field(None)
+    entity: str | None = Field(None)
 
 
 class SummarizerToken(BaseModel):
@@ -25,7 +23,7 @@ class SummarizerToken(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    type: Optional[str] = None
+    type: str | None = None
     data: object = None
 
 
@@ -34,10 +32,10 @@ class SummarizerReference(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    title: Optional[str] = None
-    url: Optional[str] = None
-    description: Optional[str] = None
-    index: Optional[int] = None
+    title: str | None = None
+    url: str | None = None
+    description: str | None = None
+    index: int | None = None
 
 
 class SummarizerImage(BaseModel):
@@ -45,10 +43,10 @@ class SummarizerImage(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    url: Optional[str] = None
-    src: Optional[str] = None
-    title: Optional[str] = None
-    thumbnail: Optional[Thumbnail] = None
+    url: str | None = None
+    src: str | None = None
+    title: str | None = None
+    thumbnail: Thumbnail | None = None
 
 
 class SummarizerQAPair(BaseModel):
@@ -56,8 +54,8 @@ class SummarizerQAPair(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    question: Optional[str] = None
-    answer: Optional[str] = None
+    question: str | None = None
+    answer: str | None = None
 
 
 class SummarizerEntity(BaseModel):
@@ -65,11 +63,11 @@ class SummarizerEntity(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    name: Optional[str] = None
-    type: Optional[str] = None
-    wikidata_id: Optional[str] = None
-    description: Optional[str] = None
-    thumbnail: Optional[Thumbnail] = None
+    name: str | None = None
+    type: str | None = None
+    wikidata_id: str | None = None
+    description: str | None = None
+    thumbnail: Thumbnail | None = None
 
 
 class SummarizerEnrichments(BaseModel):
@@ -77,11 +75,11 @@ class SummarizerEnrichments(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    raw_summary: Optional[str] = None
-    images: Optional[list[SummarizerImage]] = None
-    qa_pairs: Optional[list[SummarizerQAPair]] = None
-    entity_details: Optional[list[SummarizerEntity]] = None
-    references: Optional[list[SummarizerReference]] = None
+    raw_summary: str | None = None
+    images: list[SummarizerImage] | None = None
+    qa_pairs: list[SummarizerQAPair] | None = None
+    entity_details: list[SummarizerEntity] | None = None
+    references: list[SummarizerReference] | None = None
 
 
 class SummarizerFollowup(BaseModel):
@@ -89,8 +87,8 @@ class SummarizerFollowup(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    question: Optional[str] = None
-    key: Optional[str] = None
+    question: str | None = None
+    key: str | None = None
 
 
 class SummarizerBaseResponse(BaseModel):
@@ -103,14 +101,14 @@ class SummarizerBaseResponse(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    status: Optional[str] = None
-    title: Optional[str] = None
-    key: Optional[str] = None
-    summary: Optional[str | list[SummarizerToken]] = None
-    enrichments: Optional[SummarizerEnrichments] = None
-    followups: Optional[list[str | SummarizerFollowup]] = None
-    entities_info: Optional[list[SummarizerEntity]] = None
-    references: Optional[list[SummarizerReference]] = None
+    status: str | None = None
+    title: str | None = None
+    key: str | None = None
+    summary: str | list[SummarizerToken] | None = None
+    enrichments: SummarizerEnrichments | None = None
+    followups: list[str | SummarizerFollowup] | None = None
+    entities_info: list[SummarizerEntity] | None = None
+    references: list[SummarizerReference] | None = None
 
 
 class SummarizerSearchApiResponse(SummarizerBaseResponse):
@@ -126,9 +124,9 @@ class SummarizerTitleApiResponse(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    status: Optional[str] = None
-    key: Optional[str] = None
-    title: Optional[str] = None
+    status: str | None = None
+    key: str | None = None
+    title: str | None = None
 
 
 class SummarizerEnrichmentsApiResponse(BaseModel):
@@ -136,9 +134,9 @@ class SummarizerEnrichmentsApiResponse(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    status: Optional[str] = None
-    key: Optional[str] = None
-    enrichments: Optional[SummarizerEnrichments] = None
+    status: str | None = None
+    key: str | None = None
+    enrichments: SummarizerEnrichments | None = None
 
 
 class SummarizerFollowupsApiResponse(BaseModel):
@@ -146,9 +144,9 @@ class SummarizerFollowupsApiResponse(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    status: Optional[str] = None
-    key: Optional[str] = None
-    followups: Optional[list[str | SummarizerFollowup]] = None
+    status: str | None = None
+    key: str | None = None
+    followups: list[str | SummarizerFollowup] | None = None
 
 
 class SummarizerEntityInfoApiResponse(BaseModel):
@@ -156,16 +154,16 @@ class SummarizerEntityInfoApiResponse(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    status: Optional[str] = None
-    key: Optional[str] = None
-    entities_info: Optional[list[SummarizerEntity]] = None
-    entity: Optional[SummarizerEntity] = None
+    status: str | None = None
+    key: str | None = None
+    entities_info: list[SummarizerEntity] | None = None
+    entity: SummarizerEntity | None = None
 
 
 class SummarizerStreamingEvent(BaseModel):
     """A single parsed line from the summarizer streaming endpoint."""
 
     raw: str
-    event: Optional[str] = None
-    text: Optional[str] = None
+    event: str | None = None
+    text: str | None = None
     payload_json: dict[str, object] | None = None

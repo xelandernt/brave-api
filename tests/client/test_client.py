@@ -609,7 +609,9 @@ def test_web_search_allows_numeric_video_views() -> None:
     )
 
     assert response.videos is not None
-    assert response.videos.results[0].video.views == 313095
+    video = response.videos.results[0].video
+    assert video is not None
+    assert video.views == 313095
 
 
 def test_news_search_allows_sparse_live_profiles() -> None:

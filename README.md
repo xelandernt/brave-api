@@ -1,6 +1,6 @@
 # brave-api
 
-[![Supported versions](https://img.shields.io/pypi/pyversions/that-depends.svg)](https://pypi.python.org/pypi/brave-api-client)
+[![Supported versions](https://img.shields.io/pypi/pyversions/brave-api-client.svg)](https://pypi.python.org/pypi/brave-api-client)
 [![PyPI Downloads](https://static.pepy.tech/personalized-badge/brave-api-client?period=monthly&units=INTERNATIONAL_SYSTEM&left_color=BLACK&right_color=YELLOWGREEN&left_text=downloads%2Fmonth)](https://pepy.tech/projects/brave-api-client)
 [![GitHub stars](https://img.shields.io/github/stars/xelandernt/brave-api)](https://github.com/xelandernt/brave-api/stargazers)
 [![pyrefly](https://img.shields.io/endpoint?url=https://pyrefly.org/badge.json)](https://github.com/facebook/pyrefly)
@@ -43,6 +43,7 @@ export BRAVE_API_KEY=your-api-key
 
 - `Brave`: synchronous client
 - `AsyncBrave`: asynchronous client
+- `BraveAdmin` and `AsyncBraveAdmin`: clients for the read-only Admin API
 
 ## Documentation
 
@@ -50,6 +51,104 @@ For Brave's official API docs and endpoint details, see:
 
 - [Brave Search API documentation](https://api-dashboard.search.brave.com/documentation)
 - [Brave Search API Spec](https://api-dashboard.search.brave.com/api-reference/web/search/get)
+- [OpenAPI document](https://api-dashboard.search.brave.com/openapi.json)
+
+## API versioning
+
+Brave versions each endpoint separately with dated versions sent in the
+`Api-Version` header. Without it, every request uses that endpoint's latest
+version. To pin one, pass `api_version`:
+
+```python
+from brave_api.client import Brave
+
+client = Brave(api_key="your-api-key", api_version="2023-10-11")
+```
+
+The client-wide value is sent with every request the client makes, and a date
+that does not exist for an endpoint is rejected with
+`404 API_VERSION_NOT_FOUND`. Because the dates differ per endpoint, every
+method also takes `api_version`, which wins over the client default:
+
+```python
+from brave_api.news_search.models import NewsSearchQueryParams
+
+client.news_search(NewsSearchQueryParams(q="python"), api_version="2023-08-17")
+```
+
+See Brave's
+[versioning guide](https://api-dashboard.search.brave.com/documentation/guides/versioning)
+for the available dates.
+
+## Client location
+
+`web_search()`, `llm_context()` and `local_pois()` accept a `Location`, which
+is sent as Brave's `X-Loc-*` headers to get locally relevant results. Only the
+fields you set are sent, and each endpoint only receives the headers it
+supports (`local_pois()` takes latitude and longitude only).
+
+```python
+from brave_api import Brave, Location
+from brave_api.web_search.models import WebSearchQueryParams
+
+client = Brave(api_key="your-api-key")
+response = client.web_search(
+    WebSearchQueryParams(q="coffee near me"),
+    location=Location(
+        lat=37.7749,
+        long=-122.4194,
+        city="San Francisco",
+        state="CA",
+        country="US",
+    ),
+)
+```
+
+## Sending searches as POST
+
+`web_search()`, `news_search()`, `video_search()` and `llm_context()` can send
+their parameters as a JSON body instead of a query string, which helps with
+long queries and inline goggles that do not fit in a URL:
+
+```python
+goggle = "$boost=3,site=docs.python.org"
+
+response = client.web_search(
+    WebSearchQueryParams(q="python", goggles=[goggle]),
+    method="POST",
+)
+```
+
+## Admin API
+
+Brave's read-only Admin API reports usage and lists your keys. It uses an
+admin key, which is separate from the API keys used for search; create one on
+the dashboard's Admin keys page and pass it as `api_key` or set
+`BRAVE_ADMIN_API_KEY`.
+
+```python
+from datetime import datetime, timezone
+
+from brave_api.admin import BraveAdmin, UsageQueryParams
+
+admin = BraveAdmin()
+
+print(admin.me().parsed_data.scopes)
+
+usage = admin.usage(
+    UsageQueryParams(
+        starting_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+        bucket_width="1d",
+        group_by=["endpoint"],
+    )
+)
+for bucket in usage.parsed_data.data:
+    print(bucket.starting_at, bucket.results)
+```
+
+`AsyncBraveAdmin` offers the same methods (`me()`, `usage()`, `api_keys()`,
+`admin_keys()`) as coroutines. List endpoints are paginated: pass the
+response's `next_page` as `page` to fetch the next one.
 
 ## Quick start
 
@@ -119,8 +218,31 @@ from brave_api.client import Brave
 client = Brave(api_key="your-api-key")
 ```
 
-That default client retries with Brave's documented `X-RateLimit-Reset` and
-`X-RateLimit-Remaining` headers.
+That default client retries with Brave's documented `X-RateLimit-Reset`,
+`X-RateLimit-Remaining` and `X-RateLimit-Limit` headers.
+
+Waits requested by the server are capped. If Brave's rate-limit headers (or a
+`Retry-After` header) ask for more than 60 seconds, for example because the
+monthly quota is used up and only resets next month, the client does not sleep
+and raises the HTTP error straight away. Change the limit with
+`max_wait_seconds` on `BraveRateLimitRetryStrategy` and
+`RetryAfterRetryStrategy`, or pass `None` to wait however long the server asks:
+
+```python
+from brave_api.client import Brave
+from brave_api.retries import BraveRateLimitRetryStrategy, RetryConfig
+
+client = Brave(
+    api_key="your-api-key",
+    retry_config=RetryConfig(
+        strategy=BraveRateLimitRetryStrategy(max_wait_seconds=300.0),
+    ),
+)
+```
+
+Delays you choose yourself with `FixedDelayRetryStrategy` or
+`ExponentialBackoffRetryStrategy` are never cancelled. A custom `RetryStrategy`
+can return `None` from `get_delay()` to stop retrying.
 
 ### Disable retries
 
@@ -167,8 +289,9 @@ client = AsyncBrave(
 
 `BraveRateLimitRetryStrategy` uses Brave's `X-RateLimit-Reset` header and pairs
 it with `X-RateLimit-Remaining` when available so retries wait for the
-exhausted window to reopen. It falls back to `Retry-After`, then to another
-strategy.
+exhausted window to reopen. Windows whose `X-RateLimit-Limit` is `0` (plans
+without a monthly request quota) are ignored. It falls back to `Retry-After`,
+then to another strategy.
 
 ```python
 from brave_api.client import Brave
@@ -224,6 +347,15 @@ use the same names and are awaited.
 | Summarizer followups     | `/res/v1/summarizer/followups`         | `summarizer_followups()`         | `SummarizerQueryParams`           | `Response[SummarizerFollowupsApiResponse]`                                                             |
 | Summarizer entity info   | `/res/v1/summarizer/entity_info`       | `summarizer_entity_info()`       | `SummarizerEntityInfoQueryParams` | `Response[SummarizerEntityInfoApiResponse]`                                                            |
 | Summarizer streaming     | `/res/v1/summarizer/summary_streaming` | `summarizer_summary_streaming()` | `SummarizerQueryParams`           | `Response[SummarizerStreamingEvent]` on `Brave`; `AsyncResponse[SummarizerStreamingEvent]` on `AsyncBrave` |
+
+The Admin API lives on `BraveAdmin` and `AsyncBraveAdmin`:
+
+| API group        | Brave endpoint(s)      | Client methods | Request model(s)     | Return type              |
+|------------------|------------------------|----------------|----------------------|--------------------------|
+| Calling key      | `/admin/v1/me`         | `me()`         | none                 | `Response[AdminKeyMe]`   |
+| Usage            | `/admin/v1/usage`      | `usage()`      | `UsageQueryParams`   | `Response[UsagePage]`    |
+| Search API keys  | `/admin/v1/api_keys`   | `api_keys()`   | `KeyListQueryParams` | `Response[ApiKeyPage]`   |
+| Admin keys       | `/admin/v1/admin_keys` | `admin_keys()` | `KeyListQueryParams` | `Response[AdminKeyPage]` |
 
 ## API overview
 

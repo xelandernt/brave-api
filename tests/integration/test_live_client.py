@@ -17,9 +17,10 @@ from brave_api.local_search.models import (
     PlaceSearchApiResponse,
     PlaceSearchQueryParams,
 )
+from brave_api.location import Location
+from brave_api.news_search.models import NewsSearchQueryParams
 from brave_api.response import Response
 from brave_api.rich_search.models import RichSearchQueryParams
-from brave_api.news_search.models import NewsSearchQueryParams
 from brave_api.spellcheck.models import SpellcheckQueryParams
 from brave_api.suggest.models import SuggestSearchQueryParams
 from brave_api.video_search.models import VideoSearchQueryParams
@@ -140,7 +141,7 @@ def _assert_sync_type(
 ) -> None:
     response = _call_sync_live(func, query)
     assert isinstance(response, Response)
-    assert getattr(response.parsed_data, "type") == expected_type
+    assert response.parsed_data.type == expected_type
 
 
 async def _assert_async_type(
@@ -150,7 +151,7 @@ async def _assert_async_type(
 ) -> None:
     response = await _call_async_live(func, query)
     assert isinstance(response, Response)
-    assert getattr(response.parsed_data, "type") == expected_type
+    assert response.parsed_data.type == expected_type
 
 
 def _answers_response_has_content(response: AnswersApiResponse) -> bool:
@@ -207,11 +208,17 @@ def async_live_client() -> AsyncBrave:
 
 @live
 def test_sync_web_search(live_client: Brave) -> None:
-    _assert_sync_type(
+    response = _call_sync_live(
         live_client.web_search,
         WebSearchQueryParams(q="open source privacy tools", count=3),
-        "search",
     )
+
+    assert response.parsed_data.type == "search"
+    assert response.parsed_data.web is not None
+    assert response.parsed_data.web.results
+    for result in response.parsed_data.web.results:
+        assert result.title
+        assert result.url.startswith("http")
 
 
 @live
@@ -341,11 +348,118 @@ def test_sync_answers_streaming(live_client: Brave) -> None:
 
 @live
 async def test_async_web_search(async_live_client: AsyncBrave) -> None:
-    await _assert_async_type(
+    response = await _call_async_live(
         async_live_client.web_search,
         WebSearchQueryParams(q="open source browsers", count=3),
+    )
+
+    assert response.parsed_data.type == "search"
+    assert response.parsed_data.web is not None
+    assert response.parsed_data.web.results
+    for result in response.parsed_data.web.results:
+        assert result.title
+        assert result.url.startswith("http")
+
+
+@live
+def test_sync_web_search_accepts_worldwide_country_and_long_queries(
+    live_client: Brave,
+) -> None:
+    long_query = " ".join(["python"] * 70)
+    assert len(long_query) > 400
+
+    _assert_sync_type(
+        live_client.web_search,
+        WebSearchQueryParams(q=long_query, count=1, country="ALL"),
         "search",
     )
+
+
+@live
+def test_sync_search_endpoints_accept_post_bodies(live_client: Brave) -> None:
+    web = _call_sync_live(
+        lambda: live_client.web_search(
+            WebSearchQueryParams(
+                q="open source privacy tools",
+                count=2,
+                result_filter="web,query",
+                include_fetch_metadata=True,
+                operators_fallback=True,
+            ),
+            method="POST",
+            location=Location(
+                lat=37.7749,
+                long=-122.4194,
+                city="San Francisco",
+                state="CA",
+                country="US",
+            ),
+        )
+    )
+    assert web.parsed_data.type == "search"
+    assert web.parsed_data.web is not None
+    assert web.parsed_data.web.results[0].title
+    assert web.parsed_data.news is None
+    assert web.parsed_data.videos is None
+
+    news = _call_sync_live(
+        lambda: live_client.news_search(
+            NewsSearchQueryParams(q="technology", count=2, extra_snippets=True),
+            method="POST",
+        )
+    )
+    assert news.parsed_data.type == "news"
+
+    videos = _call_sync_live(
+        lambda: live_client.video_search(
+            VideoSearchQueryParams(q="python tutorial", count=2),
+            method="POST",
+            api_version="2023-08-15",
+        )
+    )
+    assert videos.parsed_data.type == "videos"
+
+
+@live
+def test_sync_web_search_returns_fetch_metadata_when_requested(
+    live_client: Brave,
+) -> None:
+    response = _call_sync_live(
+        live_client.web_search,
+        WebSearchQueryParams(
+            q="open source privacy tools", count=3, include_fetch_metadata=True
+        ),
+    )
+
+    results = response.parsed_data.web.results if response.parsed_data.web else []
+    assert results
+    assert any(result.fetched_content_timestamp for result in results)
+
+
+@live
+def test_sync_per_call_api_version_overrides_client_default() -> None:
+    client = Brave(api_version="2020-01-01")
+
+    _assert_sync_type(
+        lambda query: client.web_search(query, api_version="2023-10-11"),
+        WebSearchQueryParams(q="brave search", count=1),
+        "search",
+    )
+
+
+@live
+def test_sync_client_api_version_is_honoured_per_endpoint() -> None:
+    pinned = Brave(api_version="2023-10-11")
+    _assert_sync_type(
+        pinned.web_search,
+        WebSearchQueryParams(q="brave search", count=1),
+        "search",
+    )
+
+    unknown = Brave(api_version="2020-01-01")
+    with pytest.raises(HTTPError) as error:
+        _call_sync(unknown.web_search, WebSearchQueryParams(q="brave search", count=1))
+    assert getattr(error.value.response, "status_code", None) == 404
 
 
 @live

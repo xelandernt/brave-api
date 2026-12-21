@@ -6,7 +6,7 @@ import json
 import os
 import time
 from collections.abc import Callable
-from typing import Final, TypeVar
+from typing import ClassVar, Final, Literal, TypeVar
 
 import niquests
 import typing_extensions
@@ -28,6 +28,7 @@ from brave_api.local_search.models import (
     PlaceSearchApiResponse,
     PlaceSearchQueryParams,
 )
+from brave_api.location import Location
 from brave_api.news_search.models import NewsSearchApiResponse, NewsSearchQueryParams
 from brave_api.response import AsyncResponse, Response
 from brave_api.retries import RetryConfig
@@ -56,10 +57,24 @@ JsonObject = dict[str, object]
 ProxyConfig = dict[str, str]
 QueryParamValue = str | list[str] | None
 QueryParams = dict[str, QueryParamValue]
+HttpMethod = Literal["GET", "POST"]
+
+# Which `Location` fields each endpoint accepts as `X-Loc-*` headers.
+_WEB_LOCATION_FIELDS: Final[frozenset[str]] = frozenset(
+    {"lat", "long", "timezone", "city", "state", "state_name", "country", "postal_code"}
+)
+_LLM_CONTEXT_LOCATION_FIELDS: Final[frozenset[str]] = _WEB_LOCATION_FIELDS - {
+    "timezone"
+}
+_LOCAL_POIS_LOCATION_FIELDS: Final[frozenset[str]] = frozenset({"lat", "long"})
 
 
-def _get_api_key_from_env() -> str | None:
-    return os.getenv(BRAVE_API_KEY_ENV_VAR)
+def _location_headers(
+    location: Location | None, fields: frozenset[str]
+) -> HeadersMap | None:
+    if location is None:
+        return None
+    return location.to_headers(fields)
 
 
 def _coerce_json_object(value: object) -> JsonObject | None:
@@ -214,6 +229,9 @@ async def _buffer_async_streaming_error_response(
 
 
 class _BraveBase(abc.ABC):
+    _default_base_url: ClassVar[str] = "https://api.search.brave.com/res/v1"
+    _api_key_env_var: ClassVar[str] = BRAVE_API_KEY_ENV_VAR
+
     def __init__(
         self,
         *,
@@ -223,7 +241,7 @@ class _BraveBase(abc.ABC):
         proxy: str | None = None,
         retry_config: RetryConfig | None = DEFAULT_RETRY_CONFIG,
     ) -> None:
-        self.base_url = base_url or "https://api.search.brave.com/res/v1"
+        self.base_url = base_url or self._default_base_url
         self._provided_api_key = api_key
         self._api_version = api_version
         self._proxy = proxy
@@ -233,28 +251,50 @@ class _BraveBase(abc.ABC):
         return f"{self.base_url}{path}"
 
     def _get_api_key(self) -> str:
-        api_key = self._provided_api_key or _get_api_key_from_env()
+        api_key = self._provided_api_key or os.getenv(self._api_key_env_var)
         if not api_key:
             raise ValueError(
-                "API key is required. Set it via environment variable BRAVE_API_KEY or pass it to the client."
+                f"API key is required. Set it via environment variable {self._api_key_env_var} or pass it to the client."
             )
         return api_key
 
-    def _build_headers(self, *, content_type: str | None = None) -> HeadersMap:
-        headers: HeadersMap = {
-            "Accept": "application/json",
-            "X-Subscription-Token": self._get_api_key(),
-        }
+    def _build_auth_headers(self) -> HeadersMap:
+        return {"X-Subscription-Token": self._get_api_key()}
+
+    def _build_headers(
+        self,
+        *,
+        content_type: str | None = None,
+        api_version: str | None = None,
+        extra_headers: HeadersMap | None = None,
+    ) -> HeadersMap:
+        headers: HeadersMap = {"Accept": "application/json"}
+        headers.update(self._build_auth_headers())
         if content_type is not None:
             headers["Content-Type"] = content_type
-        if self._api_version is not None:
-            headers["Api-Version"] = self._api_version
+        # A per-call version wins over the client-wide default.
+        version = api_version if api_version is not None else self._api_version
+        if version is not None:
+            if not version.strip():
+                raise ValueError(
+                    "api_version cannot be empty; omit it to use the endpoint's latest version"
+                )
+            headers["Api-Version"] = version
+        if extra_headers:
+            headers.update(extra_headers)
         return headers
 
     def _build_request(
-        self, path: str, query_params: BaseModel
+        self,
+        path: str,
+        query_params: BaseModel,
+        *,
+        api_version: str | None = None,
+        extra_headers: HeadersMap | None = None,
     ) -> tuple[str, HeadersMap, QueryParams]:
-        headers = self._build_headers()
+        headers = self._build_headers(
+            api_version=api_version, extra_headers=extra_headers
+        )
         params: QueryParams = {}
         for key, value in query_params.model_dump(
             exclude_none=True,
@@ -264,9 +304,18 @@ class _BraveBase(abc.ABC):
         return self._build_url(path), headers, params
 
     def _build_json_request(
-        self, path: str, payload_model: BaseModel
+        self,
+        path: str,
+        payload_model: BaseModel,
+        *,
+        api_version: str | None = None,
+        extra_headers: HeadersMap | None = None,
     ) -> tuple[str, HeadersMap, JsonObject]:
-        headers = self._build_headers(content_type="application/json")
+        headers = self._build_headers(
+            content_type="application/json",
+            api_version=api_version,
+            extra_headers=extra_headers,
+        )
         payload = _coerce_json_object(
             payload_model.model_dump(
                 exclude_none=True,
@@ -275,6 +324,11 @@ class _BraveBase(abc.ABC):
         )
         if payload is None:
             raise TypeError("Request body must serialize to a JSON object")
+        # Search request models keep `result_filter` as the comma delimited
+        # string used in query strings; a JSON body takes a list.
+        result_filter = payload.get("result_filter")
+        if isinstance(result_filter, str):
+            payload["result_filter"] = result_filter.split(",")
         return self._build_url(path), headers, payload
 
     def _build_proxies(self) -> ProxyConfig | None:
@@ -295,9 +349,32 @@ class _BraveBase(abc.ABC):
             and self._retry_config.should_retry_status(status_code)
         )
 
+    def _get_status_retry_delay(
+        self,
+        response: niquests.Response | niquests.AsyncResponse,
+        attempt: int,
+        attempts: int,
+    ) -> float | None:
+        """Return how long to wait before retrying, or None to not retry."""
+        retry_config = self._retry_config
+        if retry_config is None or not self._should_retry_status(
+            response.status_code, attempt, attempts
+        ):
+            return None
 
-class AsyncBrave(_BraveBase):
-    """Async Brave Search API client backed by `niquests.AsyncSession`."""
+        return retry_config.strategy.get_delay(attempt, response=response)
+
+    def _get_error_retry_delay(
+        self, error: Exception, attempt: int, attempts: int
+    ) -> float | None:
+        """Return how long to wait before retrying, or None to re-raise."""
+        if self._retry_config is None or attempt == attempts:
+            return None
+        return self._retry_config.strategy.get_delay(attempt, error=error)
+
+
+class _AsyncBraveTransport(_BraveBase):
+    """Request, retry and response handling shared by the async clients."""
 
     def __init__(
         self,
@@ -323,8 +400,16 @@ class AsyncBrave(_BraveBase):
         path: str,
         query: BaseModel,
         response_model: type[ResponseModelT],
+        *,
+        api_version: str | None = None,
+        extra_headers: HeadersMap | None = None,
     ) -> Response[ResponseModelT]:
-        url, headers, query_params = self._build_request(path, query)
+        url, headers, query_params = self._build_request(
+            path,
+            query,
+            api_version=api_version,
+            extra_headers=extra_headers,
+        )
         proxies = self._build_proxies()
         attempts = self._retry_config.max_attempts if self._retry_config else 1
         retryable_exceptions = (
@@ -341,22 +426,15 @@ class AsyncBrave(_BraveBase):
                     stream=False,
                 )
             except retryable_exceptions as error:
-                if self._retry_config is None or attempt == attempts:
+                retry_delay = self._get_error_retry_delay(error, attempt, attempts)
+                if retry_delay is None:
                     raise
-                await asyncio.sleep(
-                    self._retry_config.strategy.get_delay(attempt, error=error)
-                )
+                await asyncio.sleep(retry_delay)
                 continue
 
-            retry_config = self._retry_config
-            if retry_config is not None and self._should_retry_status(
-                response.status_code,
-                attempt,
-                attempts,
-            ):
-                await asyncio.sleep(
-                    retry_config.strategy.get_delay(attempt, response=response)
-                )
+            retry_delay = self._get_status_retry_delay(response, attempt, attempts)
+            if retry_delay is not None:
+                await asyncio.sleep(retry_delay)
                 continue
 
             response.raise_for_status()
@@ -371,8 +449,15 @@ class AsyncBrave(_BraveBase):
         response_model: type[ResponseModelT],
         *,
         line_parser: Callable[[str], ResponseModelT] | None = None,
+        api_version: str | None = None,
+        extra_headers: HeadersMap | None = None,
     ) -> AsyncResponse[ResponseModelT]:
-        url, headers, query_params = self._build_request(path, query)
+        url, headers, query_params = self._build_request(
+            path,
+            query,
+            api_version=api_version,
+            extra_headers=extra_headers,
+        )
         proxies = self._build_proxies()
         attempts = self._retry_config.max_attempts if self._retry_config else 1
         retryable_exceptions = (
@@ -389,23 +474,16 @@ class AsyncBrave(_BraveBase):
                     stream=True,
                 )
             except retryable_exceptions as error:
-                if self._retry_config is None or attempt == attempts:
+                retry_delay = self._get_error_retry_delay(error, attempt, attempts)
+                if retry_delay is None:
                     raise
-                await asyncio.sleep(
-                    self._retry_config.strategy.get_delay(attempt, error=error)
-                )
+                await asyncio.sleep(retry_delay)
                 continue
 
             await _buffer_async_streaming_error_response(response)
-            retry_config = self._retry_config
-            if retry_config is not None and self._should_retry_status(
-                response.status_code,
-                attempt,
-                attempts,
-            ):
-                await asyncio.sleep(
-                    retry_config.strategy.get_delay(attempt, response=response)
-                )
+            retry_delay = self._get_status_retry_delay(response, attempt, attempts)
+            if retry_delay is not None:
+                await asyncio.sleep(retry_delay)
                 continue
 
             response.raise_for_status()
@@ -422,8 +500,16 @@ class AsyncBrave(_BraveBase):
         path: str,
         payload_model: BaseModel,
         response_model: type[ResponseModelT],
+        *,
+        api_version: str | None = None,
+        extra_headers: HeadersMap | None = None,
     ) -> Response[ResponseModelT]:
-        url, headers, payload = self._build_json_request(path, payload_model)
+        url, headers, payload = self._build_json_request(
+            path,
+            payload_model,
+            api_version=api_version,
+            extra_headers=extra_headers,
+        )
         proxies = self._build_proxies()
         attempts = self._retry_config.max_attempts if self._retry_config else 1
         retryable_exceptions = (
@@ -440,22 +526,15 @@ class AsyncBrave(_BraveBase):
                     stream=False,
                 )
             except retryable_exceptions as error:
-                if self._retry_config is None or attempt == attempts:
+                retry_delay = self._get_error_retry_delay(error, attempt, attempts)
+                if retry_delay is None:
                     raise
-                await asyncio.sleep(
-                    self._retry_config.strategy.get_delay(attempt, error=error)
-                )
+                await asyncio.sleep(retry_delay)
                 continue
 
-            retry_config = self._retry_config
-            if retry_config is not None and self._should_retry_status(
-                response.status_code,
-                attempt,
-                attempts,
-            ):
-                await asyncio.sleep(
-                    retry_config.strategy.get_delay(attempt, response=response)
-                )
+            retry_delay = self._get_status_retry_delay(response, attempt, attempts)
+            if retry_delay is not None:
+                await asyncio.sleep(retry_delay)
                 continue
 
             response.raise_for_status()
@@ -470,8 +549,15 @@ class AsyncBrave(_BraveBase):
         response_model: type[ResponseModelT],
         *,
         line_parser: Callable[[str], ResponseModelT] | None = None,
+        api_version: str | None = None,
+        extra_headers: HeadersMap | None = None,
     ) -> AsyncResponse[ResponseModelT]:
-        url, headers, payload = self._build_json_request(path, payload_model)
+        url, headers, payload = self._build_json_request(
+            path,
+            payload_model,
+            api_version=api_version,
+            extra_headers=extra_headers,
+        )
         proxies = self._build_proxies()
         attempts = self._retry_config.max_attempts if self._retry_config else 1
         retryable_exceptions = (
@@ -488,23 +574,16 @@ class AsyncBrave(_BraveBase):
                     stream=True,
                 )
             except retryable_exceptions as error:
-                if self._retry_config is None or attempt == attempts:
+                retry_delay = self._get_error_retry_delay(error, attempt, attempts)
+                if retry_delay is None:
                     raise
-                await asyncio.sleep(
-                    self._retry_config.strategy.get_delay(attempt, error=error)
-                )
+                await asyncio.sleep(retry_delay)
                 continue
 
             await _buffer_async_streaming_error_response(response)
-            retry_config = self._retry_config
-            if retry_config is not None and self._should_retry_status(
-                response.status_code,
-                attempt,
-                attempts,
-            ):
-                await asyncio.sleep(
-                    retry_config.strategy.get_delay(attempt, response=response)
-                )
+            retry_delay = self._get_status_retry_delay(response, attempt, attempts)
+            if retry_delay is not None:
+                await asyncio.sleep(retry_delay)
                 continue
 
             response.raise_for_status()
@@ -516,166 +595,281 @@ class AsyncBrave(_BraveBase):
 
         raise AssertionError("unreachable")
 
+    async def _search(
+        self,
+        path: str,
+        query: BaseModel,
+        response_model: type[ResponseModelT],
+        *,
+        method: HttpMethod,
+        api_version: str | None = None,
+        extra_headers: HeadersMap | None = None,
+    ) -> Response[ResponseModelT]:
+        if method == "POST":
+            return await self._request_json(
+                path,
+                query,
+                response_model,
+                api_version=api_version,
+                extra_headers=extra_headers,
+            )
+        if method != "GET":
+            raise ValueError(f"Unsupported method {method!r}; use 'GET' or 'POST'")
+        return await self._request(
+            path,
+            query,
+            response_model,
+            api_version=api_version,
+            extra_headers=extra_headers,
+        )
+
+
+class AsyncBrave(_AsyncBraveTransport):
+    """Async Brave Search API client backed by `niquests.AsyncSession`."""
+
     async def web_search(
-        self, query: WebSearchQueryParams
+        self,
+        query: WebSearchQueryParams,
+        *,
+        method: HttpMethod = "GET",
+        location: Location | None = None,
+        api_version: str | None = None,
     ) -> Response[WebSearchApiResponse]:
-        return await self._request("/web/search", query, WebSearchApiResponse)
+        return await self._search(
+            "/web/search",
+            query,
+            WebSearchApiResponse,
+            method=method,
+            api_version=api_version,
+            extra_headers=_location_headers(location, _WEB_LOCATION_FIELDS),
+        )
 
     async def rich_search(
-        self, query: RichSearchQueryParams
+        self, query: RichSearchQueryParams, *, api_version: str | None = None
     ) -> Response[RichSearchApiResponse]:
-        return await self._request("/web/rich", query, RichSearchApiResponse)
+        return await self._request(
+            "/web/rich", query, RichSearchApiResponse, api_version=api_version
+        )
 
     async def image_search(
-        self, query: ImageSearchAPIParams
+        self, query: ImageSearchAPIParams, *, api_version: str | None = None
     ) -> Response[ImageSearchApiResponse]:
-        return await self._request("/images/search", query, ImageSearchApiResponse)
+        return await self._request(
+            "/images/search", query, ImageSearchApiResponse, api_version=api_version
+        )
 
     async def news_search(
-        self, query: NewsSearchQueryParams
+        self,
+        query: NewsSearchQueryParams,
+        *,
+        method: HttpMethod = "GET",
+        api_version: str | None = None,
     ) -> Response[NewsSearchApiResponse]:
-        return await self._request("/news/search", query, NewsSearchApiResponse)
+        return await self._search(
+            "/news/search",
+            query,
+            NewsSearchApiResponse,
+            method=method,
+            api_version=api_version,
+        )
 
     async def video_search(
-        self, query: VideoSearchQueryParams
+        self,
+        query: VideoSearchQueryParams,
+        *,
+        method: HttpMethod = "GET",
+        api_version: str | None = None,
     ) -> Response[VideoSearchApiResponse]:
-        return await self._request("/videos/search", query, VideoSearchApiResponse)
+        return await self._search(
+            "/videos/search",
+            query,
+            VideoSearchApiResponse,
+            method=method,
+            api_version=api_version,
+        )
 
     async def spellcheck(
-        self, query: SpellcheckQueryParams
+        self, query: SpellcheckQueryParams, *, api_version: str | None = None
     ) -> Response[SpellcheckApiResponse]:
-        return await self._request("/spellcheck/search", query, SpellcheckApiResponse)
+        return await self._request(
+            "/spellcheck/search", query, SpellcheckApiResponse, api_version=api_version
+        )
 
     async def suggest(
-        self, query: SuggestSearchQueryParams
+        self, query: SuggestSearchQueryParams, *, api_version: str | None = None
     ) -> Response[SuggestSearchApiResponse]:
-        return await self._request("/suggest/search", query, SuggestSearchApiResponse)
+        return await self._request(
+            "/suggest/search", query, SuggestSearchApiResponse, api_version=api_version
+        )
 
     async def local_pois(
-        self, query: LocalSearchQueryParams
+        self,
+        query: LocalSearchQueryParams,
+        *,
+        location: Location | None = None,
+        api_version: str | None = None,
     ) -> Response[LocalPoiSearchApiResponse]:
-        return await self._request("/local/pois", query, LocalPoiSearchApiResponse)
+        return await self._request(
+            "/local/pois",
+            query,
+            LocalPoiSearchApiResponse,
+            api_version=api_version,
+            extra_headers=_location_headers(location, _LOCAL_POIS_LOCATION_FIELDS),
+        )
 
     async def place_search(
-        self, query: PlaceSearchQueryParams
+        self, query: PlaceSearchQueryParams, *, api_version: str | None = None
     ) -> Response[PlaceSearchApiResponse]:
-        return await self._request("/local/place_search", query, PlaceSearchApiResponse)
+        return await self._request(
+            "/local/place_search",
+            query,
+            PlaceSearchApiResponse,
+            api_version=api_version,
+        )
 
     async def local_descriptions(
-        self, query: LocalDescriptionsQueryParams
+        self, query: LocalDescriptionsQueryParams, *, api_version: str | None = None
     ) -> Response[LocalDescriptionsSearchApiResponse]:
         return await self._request(
             "/local/descriptions",
             query,
             LocalDescriptionsSearchApiResponse,
+            api_version=api_version,
         )
 
     @typing_extensions.deprecated(
         "Summarizer Search API is deprecated in favor of new and improved Answers API."
     )
     async def summarizer_search(
-        self, query: SummarizerQueryParams
+        self, query: SummarizerQueryParams, *, api_version: str | None = None
     ) -> Response[SummarizerSearchApiResponse]:
         return await self._request(
-            "/summarizer/search", query, SummarizerSearchApiResponse
+            "/summarizer/search",
+            query,
+            SummarizerSearchApiResponse,
+            api_version=api_version,
         )
 
     async def llm_context(
-        self, query: LLMContextQueryParams
+        self,
+        query: LLMContextQueryParams,
+        *,
+        method: HttpMethod = "GET",
+        location: Location | None = None,
+        api_version: str | None = None,
     ) -> Response[LLMContextApiResponse]:
-        return await self._request("/llm/context", query, LLMContextApiResponse)
+        return await self._search(
+            "/llm/context",
+            query,
+            LLMContextApiResponse,
+            method=method,
+            api_version=api_version,
+            extra_headers=_location_headers(location, _LLM_CONTEXT_LOCATION_FIELDS),
+        )
 
-    async def answers(self, query: AnswersRequest) -> Response[AnswersApiResponse]:
+    async def answers(
+        self, query: AnswersRequest, *, api_version: str | None = None
+    ) -> Response[AnswersApiResponse]:
         return await self._request_json(
             "/chat/completions",
             query.model_copy(update={"stream": False}),
             AnswersApiResponse,
+            api_version=api_version,
         )
 
     async def answers_streaming(
-        self, query: AnswersRequest
+        self, query: AnswersRequest, *, api_version: str | None = None
     ) -> AsyncResponse[AnswersStreamingEvent]:
         return await self._request_json_streaming(
             "/chat/completions",
             query.model_copy(update={"stream": True}),
             AnswersStreamingEvent,
             line_parser=_parse_answers_streaming_event,
+            api_version=api_version,
         )
 
     @typing_extensions.deprecated(
         "Summarizer Search API is deprecated in favor of new and improved Answers API."
     )
     async def summarizer_summary(
-        self, query: SummarizerQueryParams
+        self, query: SummarizerQueryParams, *, api_version: str | None = None
     ) -> Response[SummarizerSummaryApiResponse]:
         return await self._request(
             "/summarizer/summary",
             query,
             SummarizerSummaryApiResponse,
+            api_version=api_version,
         )
 
     @typing_extensions.deprecated(
         "Summarizer Search API is deprecated in favor of new and improved Answers API."
     )
     async def summarizer_title(
-        self, query: SummarizerQueryParams
+        self, query: SummarizerQueryParams, *, api_version: str | None = None
     ) -> Response[SummarizerTitleApiResponse]:
         return await self._request(
-            "/summarizer/title", query, SummarizerTitleApiResponse
+            "/summarizer/title",
+            query,
+            SummarizerTitleApiResponse,
+            api_version=api_version,
         )
 
     @typing_extensions.deprecated(
         "Summarizer Search API is deprecated in favor of new and improved Answers API."
     )
     async def summarizer_enrichments(
-        self, query: SummarizerQueryParams
+        self, query: SummarizerQueryParams, *, api_version: str | None = None
     ) -> Response[SummarizerEnrichmentsApiResponse]:
         return await self._request(
             "/summarizer/enrichments",
             query,
             SummarizerEnrichmentsApiResponse,
+            api_version=api_version,
         )
 
     @typing_extensions.deprecated(
         "Summarizer Search API is deprecated in favor of new and improved Answers API."
     )
     async def summarizer_followups(
-        self, query: SummarizerQueryParams
+        self, query: SummarizerQueryParams, *, api_version: str | None = None
     ) -> Response[SummarizerFollowupsApiResponse]:
         return await self._request(
             "/summarizer/followups",
             query,
             SummarizerFollowupsApiResponse,
+            api_version=api_version,
         )
 
     @typing_extensions.deprecated(
         "Summarizer Search API is deprecated in favor of new and improved Answers API."
     )
     async def summarizer_entity_info(
-        self, query: SummarizerEntityInfoQueryParams
+        self, query: SummarizerEntityInfoQueryParams, *, api_version: str | None = None
     ) -> Response[SummarizerEntityInfoApiResponse]:
         return await self._request(
             "/summarizer/entity_info",
             query,
             SummarizerEntityInfoApiResponse,
+            api_version=api_version,
         )
 
     @typing_extensions.deprecated(
         "Summarizer Search API is deprecated in favor of new and improved Answers API."
     )
     async def summarizer_summary_streaming(
-        self, query: SummarizerQueryParams
+        self, query: SummarizerQueryParams, *, api_version: str | None = None
     ) -> AsyncResponse[SummarizerStreamingEvent]:
         return await self._request_streaming(
             "/summarizer/summary_streaming",
             query,
             SummarizerStreamingEvent,
             line_parser=_parse_streaming_event,
+            api_version=api_version,
         )
 
 
-class Brave(_BraveBase):
-    """Synchronous Brave Search API client backed by `niquests.Session`."""
+class _BraveTransport(_BraveBase):
+    """Request, retry and response handling shared by the sync clients."""
 
     def __init__(
         self,
@@ -704,8 +898,15 @@ class Brave(_BraveBase):
         stream: bool = False,
         response_model: type[ResponseModelT],
         line_parser: Callable[[str], ResponseModelT] | None = None,
+        api_version: str | None = None,
+        extra_headers: HeadersMap | None = None,
     ) -> Response[ResponseModelT]:
-        url, headers, query_params = self._build_request(path, query)
+        url, headers, query_params = self._build_request(
+            path,
+            query,
+            api_version=api_version,
+            extra_headers=extra_headers,
+        )
         proxies = self._build_proxies()
         attempts = self._retry_config.max_attempts if self._retry_config else 1
         retryable_exceptions = (
@@ -722,19 +923,16 @@ class Brave(_BraveBase):
                     stream=stream,
                 )
             except retryable_exceptions as error:
-                if self._retry_config is None or attempt == attempts:
+                retry_delay = self._get_error_retry_delay(error, attempt, attempts)
+                if retry_delay is None:
                     raise
-                time.sleep(self._retry_config.strategy.get_delay(attempt, error=error))
+                time.sleep(retry_delay)
                 continue
 
             _buffer_streaming_error_response(response, stream=stream)
-            retry_config = self._retry_config
-            if retry_config is not None and self._should_retry_status(
-                response.status_code,
-                attempt,
-                attempts,
-            ):
-                time.sleep(retry_config.strategy.get_delay(attempt, response=response))
+            retry_delay = self._get_status_retry_delay(response, attempt, attempts)
+            if retry_delay is not None:
+                time.sleep(retry_delay)
                 continue
 
             response.raise_for_status()
@@ -754,8 +952,15 @@ class Brave(_BraveBase):
         stream: bool = False,
         response_model: type[ResponseModelT],
         line_parser: Callable[[str], ResponseModelT] | None = None,
+        api_version: str | None = None,
+        extra_headers: HeadersMap | None = None,
     ) -> Response[ResponseModelT]:
-        url, headers, payload = self._build_json_request(path, payload_model)
+        url, headers, payload = self._build_json_request(
+            path,
+            payload_model,
+            api_version=api_version,
+            extra_headers=extra_headers,
+        )
         proxies = self._build_proxies()
         attempts = self._retry_config.max_attempts if self._retry_config else 1
         retryable_exceptions = (
@@ -772,19 +977,16 @@ class Brave(_BraveBase):
                     stream=stream,
                 )
             except retryable_exceptions as error:
-                if self._retry_config is None or attempt == attempts:
+                retry_delay = self._get_error_retry_delay(error, attempt, attempts)
+                if retry_delay is None:
                     raise
-                time.sleep(self._retry_config.strategy.get_delay(attempt, error=error))
+                time.sleep(retry_delay)
                 continue
 
             _buffer_streaming_error_response(response, stream=stream)
-            retry_config = self._retry_config
-            if retry_config is not None and self._should_retry_status(
-                response.status_code,
-                attempt,
-                attempts,
-            ):
-                time.sleep(retry_config.strategy.get_delay(attempt, response=response))
+            retry_delay = self._get_status_retry_delay(response, attempt, attempts)
+            if retry_delay is not None:
+                time.sleep(retry_delay)
                 continue
 
             response.raise_for_status()
@@ -796,110 +998,202 @@ class Brave(_BraveBase):
 
         raise AssertionError("unreachable")
 
-    def web_search(self, query: WebSearchQueryParams) -> Response[WebSearchApiResponse]:
-        return self._request("/web/search", query, response_model=WebSearchApiResponse)
+    def _search(
+        self,
+        path: str,
+        query: BaseModel,
+        *,
+        response_model: type[ResponseModelT],
+        method: HttpMethod,
+        api_version: str | None = None,
+        extra_headers: HeadersMap | None = None,
+    ) -> Response[ResponseModelT]:
+        if method == "POST":
+            return self._request_json(
+                path,
+                query,
+                response_model=response_model,
+                api_version=api_version,
+                extra_headers=extra_headers,
+            )
+        if method != "GET":
+            raise ValueError(f"Unsupported method {method!r}; use 'GET' or 'POST'")
+        return self._request(
+            path,
+            query,
+            response_model=response_model,
+            api_version=api_version,
+            extra_headers=extra_headers,
+        )
+
+
+class Brave(_BraveTransport):
+    """Synchronous Brave Search API client backed by `niquests.Session`."""
+
+    def web_search(
+        self,
+        query: WebSearchQueryParams,
+        *,
+        method: HttpMethod = "GET",
+        location: Location | None = None,
+        api_version: str | None = None,
+    ) -> Response[WebSearchApiResponse]:
+        return self._search(
+            "/web/search",
+            query,
+            response_model=WebSearchApiResponse,
+            method=method,
+            api_version=api_version,
+            extra_headers=_location_headers(location, _WEB_LOCATION_FIELDS),
+        )
 
     def rich_search(
-        self, query: RichSearchQueryParams
+        self, query: RichSearchQueryParams, *, api_version: str | None = None
     ) -> Response[RichSearchApiResponse]:
-        return self._request("/web/rich", query, response_model=RichSearchApiResponse)
+        return self._request(
+            "/web/rich",
+            query,
+            response_model=RichSearchApiResponse,
+            api_version=api_version,
+        )
 
     def image_search(
-        self, query: ImageSearchAPIParams
+        self, query: ImageSearchAPIParams, *, api_version: str | None = None
     ) -> Response[ImageSearchApiResponse]:
         return self._request(
             "/images/search",
             query,
             response_model=ImageSearchApiResponse,
+            api_version=api_version,
         )
 
     def news_search(
-        self, query: NewsSearchQueryParams
+        self,
+        query: NewsSearchQueryParams,
+        *,
+        method: HttpMethod = "GET",
+        api_version: str | None = None,
     ) -> Response[NewsSearchApiResponse]:
-        return self._request(
-            "/news/search", query, response_model=NewsSearchApiResponse
+        return self._search(
+            "/news/search",
+            query,
+            response_model=NewsSearchApiResponse,
+            method=method,
+            api_version=api_version,
         )
 
     def video_search(
-        self, query: VideoSearchQueryParams
+        self,
+        query: VideoSearchQueryParams,
+        *,
+        method: HttpMethod = "GET",
+        api_version: str | None = None,
     ) -> Response[VideoSearchApiResponse]:
-        return self._request(
+        return self._search(
             "/videos/search",
             query,
             response_model=VideoSearchApiResponse,
+            method=method,
+            api_version=api_version,
         )
 
     def spellcheck(
-        self, query: SpellcheckQueryParams
+        self, query: SpellcheckQueryParams, *, api_version: str | None = None
     ) -> Response[SpellcheckApiResponse]:
         return self._request(
             "/spellcheck/search",
             query,
             response_model=SpellcheckApiResponse,
+            api_version=api_version,
         )
 
     def suggest(
-        self, query: SuggestSearchQueryParams
+        self, query: SuggestSearchQueryParams, *, api_version: str | None = None
     ) -> Response[SuggestSearchApiResponse]:
         return self._request(
-            "/suggest/search", query, response_model=SuggestSearchApiResponse
+            "/suggest/search",
+            query,
+            response_model=SuggestSearchApiResponse,
+            api_version=api_version,
         )
 
     def local_pois(
-        self, query: LocalSearchQueryParams
+        self,
+        query: LocalSearchQueryParams,
+        *,
+        location: Location | None = None,
+        api_version: str | None = None,
     ) -> Response[LocalPoiSearchApiResponse]:
         return self._request(
-            "/local/pois", query, response_model=LocalPoiSearchApiResponse
+            "/local/pois",
+            query,
+            response_model=LocalPoiSearchApiResponse,
+            api_version=api_version,
+            extra_headers=_location_headers(location, _LOCAL_POIS_LOCATION_FIELDS),
         )
 
     def place_search(
-        self, query: PlaceSearchQueryParams
+        self, query: PlaceSearchQueryParams, *, api_version: str | None = None
     ) -> Response[PlaceSearchApiResponse]:
         return self._request(
             "/local/place_search",
             query,
             response_model=PlaceSearchApiResponse,
+            api_version=api_version,
         )
 
     def local_descriptions(
-        self, query: LocalDescriptionsQueryParams
+        self, query: LocalDescriptionsQueryParams, *, api_version: str | None = None
     ) -> Response[LocalDescriptionsSearchApiResponse]:
         return self._request(
             "/local/descriptions",
             query,
             response_model=LocalDescriptionsSearchApiResponse,
+            api_version=api_version,
         )
 
     @typing_extensions.deprecated(
         "Summarizer Search API is deprecated in favor of new and improved Answers API."
     )
     def summarizer_search(
-        self, query: SummarizerQueryParams
+        self, query: SummarizerQueryParams, *, api_version: str | None = None
     ) -> Response[SummarizerSearchApiResponse]:
         return self._request(
             "/summarizer/search",
             query,
             response_model=SummarizerSearchApiResponse,
+            api_version=api_version,
         )
 
     def llm_context(
-        self, query: LLMContextQueryParams
+        self,
+        query: LLMContextQueryParams,
+        *,
+        method: HttpMethod = "GET",
+        location: Location | None = None,
+        api_version: str | None = None,
     ) -> Response[LLMContextApiResponse]:
-        return self._request(
+        return self._search(
             "/llm/context",
             query,
             response_model=LLMContextApiResponse,
+            method=method,
+            api_version=api_version,
+            extra_headers=_location_headers(location, _LLM_CONTEXT_LOCATION_FIELDS),
         )
 
-    def answers(self, query: AnswersRequest) -> Response[AnswersApiResponse]:
+    def answers(
+        self, query: AnswersRequest, *, api_version: str | None = None
+    ) -> Response[AnswersApiResponse]:
         return self._request_json(
             "/chat/completions",
             query.model_copy(update={"stream": False}),
             response_model=AnswersApiResponse,
+            api_version=api_version,
         )
 
     def answers_streaming(
-        self, query: AnswersRequest
+        self, query: AnswersRequest, *, api_version: str | None = None
     ) -> Response[AnswersStreamingEvent]:
         return self._request_json(
             "/chat/completions",
@@ -907,73 +1201,79 @@ class Brave(_BraveBase):
             stream=True,
             response_model=AnswersStreamingEvent,
             line_parser=_parse_answers_streaming_event,
+            api_version=api_version,
         )
 
     @typing_extensions.deprecated(
         "Summarizer Search API is deprecated in favor of new and improved Answers API."
     )
     def summarizer_summary(
-        self, query: SummarizerQueryParams
+        self, query: SummarizerQueryParams, *, api_version: str | None = None
     ) -> Response[SummarizerSummaryApiResponse]:
         return self._request(
             "/summarizer/summary",
             query,
             response_model=SummarizerSummaryApiResponse,
+            api_version=api_version,
         )
 
     @typing_extensions.deprecated(
         "Summarizer Search API is deprecated in favor of new and improved Answers API."
     )
     def summarizer_title(
-        self, query: SummarizerQueryParams
+        self, query: SummarizerQueryParams, *, api_version: str | None = None
     ) -> Response[SummarizerTitleApiResponse]:
         return self._request(
             "/summarizer/title",
             query,
             response_model=SummarizerTitleApiResponse,
+            api_version=api_version,
         )
 
     @typing_extensions.deprecated(
         "Summarizer Search API is deprecated in favor of new and improved Answers API."
     )
     def summarizer_enrichments(
-        self, query: SummarizerQueryParams
+        self, query: SummarizerQueryParams, *, api_version: str | None = None
     ) -> Response[SummarizerEnrichmentsApiResponse]:
         return self._request(
             "/summarizer/enrichments",
             query,
             response_model=SummarizerEnrichmentsApiResponse,
+            api_version=api_version,
         )
 
     @typing_extensions.deprecated(
         "Summarizer Search API is deprecated in favor of new and improved Answers API."
     )
     def summarizer_followups(
-        self, query: SummarizerQueryParams
+        self, query: SummarizerQueryParams, *, api_version: str | None = None
     ) -> Response[SummarizerFollowupsApiResponse]:
         return self._request(
             "/summarizer/followups",
             query,
             response_model=SummarizerFollowupsApiResponse,
+            api_version=api_version,
         )
 
     @typing_extensions.deprecated(
         "Summarizer Search API is deprecated in favor of new and improved Answers API."
     )
     def summarizer_entity_info(
-        self, query: SummarizerEntityInfoQueryParams
+        self, query: SummarizerEntityInfoQueryParams, *, api_version: str | None = None
     ) -> Response[SummarizerEntityInfoApiResponse]:
         return self._request(
             "/summarizer/entity_info",
             query,
             response_model=SummarizerEntityInfoApiResponse,
+            api_version=api_version,
         )
 
     @typing_extensions.deprecated(
         "Summarizer Search API is deprecated in favor of new and improved Answers API."
     )
     def summarizer_summary_streaming(
-        self, query: SummarizerQueryParams
+        self, query: SummarizerQueryParams, *, api_version: str | None = None
     ) -> Response[SummarizerStreamingEvent]:
         return self._request(
             "/summarizer/summary_streaming",
@@ -981,4 +1281,5 @@ class Brave(_BraveBase):
             stream=True,
             response_model=SummarizerStreamingEvent,
             line_parser=_parse_streaming_event,
+            api_version=api_version,
         )

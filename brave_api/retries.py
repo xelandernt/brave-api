@@ -17,9 +17,22 @@ DEFAULT_RETRYABLE_EXCEPTIONS: Final[tuple[type[Exception], ...]] = (
     niquests.exceptions.ReadTimeout,
     niquests.exceptions.Timeout,
 )
+DEFAULT_MAX_SERVER_WAIT_SECONDS: Final[float] = 60.0
 BRAVE_RATE_LIMIT_VALUE_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"\s*(?P<value>-?\d+(?:\.\d+)?)\s*(?:,|$)"
 )
+
+
+def _validate_max_wait_seconds(max_wait_seconds: float | None) -> None:
+    if max_wait_seconds is not None and max_wait_seconds < 0:
+        raise ValueError("max_wait_seconds must be non-negative")
+
+
+def _cap_server_wait(delay: float, max_wait_seconds: float | None) -> float | None:
+    """Return the server-requested delay, or None if it is too long to wait."""
+    if max_wait_seconds is not None and delay > max_wait_seconds:
+        return None
+    return delay
 
 
 class RetryStrategy(abc.ABC):
@@ -32,8 +45,12 @@ class RetryStrategy(abc.ABC):
         *,
         response: niquests.Response | niquests.AsyncResponse | None = None,
         error: Exception | None = None,
-    ) -> float:
-        """Get the next retry delay."""
+    ) -> float | None:
+        """Get the next retry delay in seconds, or None to stop retrying.
+
+        Returning None makes the client give up immediately and raise the
+        error it would otherwise have retried.
+        """
 
 
 @dataclass(frozen=True)
@@ -86,6 +103,12 @@ class RetryAfterRetryStrategy(RetryStrategy):
     fallback_strategy: RetryStrategy = field(
         default_factory=ExponentialBackoffRetryStrategy
     )
+    # Longest wait the server may ask for. A longer `Retry-After` stops the
+    # retry instead of sleeping. None waits however long the server asks.
+    max_wait_seconds: float | None = DEFAULT_MAX_SERVER_WAIT_SECONDS
+
+    def __post_init__(self) -> None:
+        _validate_max_wait_seconds(self.max_wait_seconds)
 
     @staticmethod
     def _parse_retry_after(value: str) -> float | None:
@@ -111,7 +134,7 @@ class RetryAfterRetryStrategy(RetryStrategy):
         *,
         response: niquests.Response | niquests.AsyncResponse | None = None,
         error: Exception | None = None,
-    ) -> float:
+    ) -> float | None:
         if response is not None:
             headers = getattr(response, "headers", None)
             if headers is not None:
@@ -119,14 +142,21 @@ class RetryAfterRetryStrategy(RetryStrategy):
                 if isinstance(retry_after, str):
                     parsed_delay = self._parse_retry_after(retry_after)
                     if parsed_delay is not None:
-                        return parsed_delay
+                        return _cap_server_wait(parsed_delay, self.max_wait_seconds)
 
-        return self.fallback_strategy.get_delay(attempt, response=response)
+        return self.fallback_strategy.get_delay(attempt, response=response, error=error)
 
 
 @dataclass(frozen=True)
 class BraveRateLimitRetryStrategy(RetryStrategy):
     fallback_strategy: RetryStrategy = field(default_factory=RetryAfterRetryStrategy)
+    # Longest wait Brave's rate-limit headers may ask for. A longer one stops
+    # the retry instead of sleeping, e.g. an exhausted monthly quota that only
+    # resets next month. None waits however long the headers ask.
+    max_wait_seconds: float | None = DEFAULT_MAX_SERVER_WAIT_SECONDS
+
+    def __post_init__(self) -> None:
+        _validate_max_wait_seconds(self.max_wait_seconds)
 
     @staticmethod
     def _parse_rate_limit_header(value: str) -> tuple[float, ...] | None:
@@ -151,6 +181,24 @@ class BraveRateLimitRetryStrategy(RetryStrategy):
         if reset_values is None or not reset_values:
             return None
 
+        # A limit of 0 means "no quota for this window" (e.g. plans without a
+        # monthly request quota). Brave reports 0 remaining for such windows, so
+        # they must not be mistaken for an exhausted one.
+        enforced = [True] * len(reset_values)
+        limit_header = headers.get("X-RateLimit-Limit")
+        if isinstance(limit_header, str):
+            limit_values = cls._parse_rate_limit_header(limit_header)
+            if limit_values is not None and len(limit_values) == len(reset_values):
+                enforced = [limit_value > 0 for limit_value in limit_values]
+
+        enforced_reset_values = [
+            reset_value
+            for reset_value, is_enforced in zip(reset_values, enforced, strict=True)
+            if is_enforced
+        ]
+        if not enforced_reset_values:
+            return None
+
         remaining_header = headers.get("X-RateLimit-Remaining")
         if isinstance(remaining_header, str):
             remaining_values = cls._parse_rate_limit_header(remaining_header)
@@ -159,15 +207,15 @@ class BraveRateLimitRetryStrategy(RetryStrategy):
             ):
                 exhausted_windows = [
                     reset_value
-                    for remaining_value, reset_value in zip(
-                        remaining_values, reset_values, strict=True
+                    for remaining_value, reset_value, is_enforced in zip(
+                        remaining_values, reset_values, enforced, strict=True
                     )
-                    if remaining_value <= 0
+                    if is_enforced and remaining_value <= 0
                 ]
                 if exhausted_windows:
                     return max(exhausted_windows)
 
-        return min(reset_values)
+        return min(enforced_reset_values)
 
     def get_delay(
         self,
@@ -175,15 +223,15 @@ class BraveRateLimitRetryStrategy(RetryStrategy):
         *,
         response: niquests.Response | niquests.AsyncResponse | None = None,
         error: Exception | None = None,
-    ) -> float:
+    ) -> float | None:
         if response is not None:
             headers = getattr(response, "headers", None)
             if headers is not None:
                 parsed_delay = self._parse_brave_rate_limit_delay(headers)
                 if parsed_delay is not None:
-                    return parsed_delay
+                    return _cap_server_wait(parsed_delay, self.max_wait_seconds)
 
-        return self.fallback_strategy.get_delay(attempt, response=response)
+        return self.fallback_strategy.get_delay(attempt, response=response, error=error)
 
 
 @dataclass(frozen=True, slots=True)

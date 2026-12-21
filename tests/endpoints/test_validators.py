@@ -14,8 +14,8 @@ from brave_api.suggest.models import SuggestSearchApiResponse, SuggestSearchQuer
 from brave_api.util import (
     validate_date_range,
     validate_freshness,
-    validate_result_filter,
     validate_location_ids,
+    validate_result_filter,
 )
 from brave_api.video_search.models import VideoSearchQueryParams
 
@@ -93,7 +93,8 @@ def test_local_search_models_validate_ids_and_place_requirements() -> None:
 
 def test_llm_context_and_answers_models_validate_inputs() -> None:
     with pytest.raises(ValidationError):
-        LLMContextQueryParams(q="word " * 51)
+        LLMContextQueryParams(q="word " * 76)
+    assert LLMContextQueryParams(q="word " * 75).q
 
     with pytest.raises(ValidationError):
         LLMContextQueryParams(q="python", freshness="bad")
