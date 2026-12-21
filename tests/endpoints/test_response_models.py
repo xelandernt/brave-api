@@ -324,7 +324,7 @@ def test_place_search_accepts_documented_count_and_radius_bounds() -> None:
 
     with pytest.raises(ValidationError):
         PlaceSearchQueryParams.model_validate(
-            {"location": "san francisco", "count": 101}
+            {"location": "san francisco", "count": 101}  # type: ignore[arg-type]
         )
 
 

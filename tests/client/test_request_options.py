@@ -66,7 +66,7 @@ def test_location_normalizes_whitespace_and_pairs_coordinates() -> None:
 
 def test_location_rejects_values_that_cannot_be_sent_as_headers() -> None:
     with pytest.raises(ValidationError):
-        Location.model_validate({"lat": 91, "long": 0})
+        Location.model_validate({"lat": 91, "long": 0})  # type: ignore[arg-type]
     with pytest.raises(ValidationError):
         Location(country="USA")
     with pytest.raises(ValidationError):
