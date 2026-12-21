@@ -16,9 +16,15 @@ _VALID_WEB_RESULT_FILTERS = {
 _VALID_FRESHNESS_VALUES = {"pd", "pw", "pm", "py"}
 
 
-def validate_query_word_limit(v: str) -> str:
-    if len(v.split()) > 50:
-        raise ValueError("Query cannot have more than 50 words")
+def validate_query_word_limit(v: str, limit: int = 50) -> str:
+    if len(v.split()) > limit:
+        raise ValueError(f"Query cannot have more than {limit} words")
+    return v
+
+
+def validate_country_code(v: Optional[str]) -> Optional[str]:
+    if v is not None and v != "ALL" and len(v) != 2:
+        raise ValueError("Country code must be 2 characters or ALL")
     return v
 
 

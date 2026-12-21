@@ -1,15 +1,13 @@
-from typing import TYPE_CHECKING, List, Literal, Optional, Union
+from typing import List, Literal, Optional, Union
 
 from pydantic import BaseModel, Field, field_validator
 
 from brave_api.util import (
+    validate_country_code,
     validate_query_word_limit,
     validate_freshness,
     validate_result_filter,
 )
-
-if TYPE_CHECKING:
-    pass
 
 
 class Thumbnail(BaseModel):
@@ -29,24 +27,24 @@ class Rating(BaseModel):
     bestRating: float
     reviewCount: Optional[int] = None
     profile: Optional[Profile] = None
-    is_tripadvisor: bool = True
+    is_tripadvisor: bool = False
 
 
 class Thing(BaseModel):
-    type: Literal["contact_point"]
+    type: str
 
 
 class Person(BaseModel):
-    type: str
+    type: str = "person"
     email: Optional[str] = None
 
 
 class MetaUrl(BaseModel):
-    scheme: str
-    netloc: str
+    scheme: Optional[str] = None
+    netloc: Optional[str] = None
     hostname: Optional[str] = None
-    favicon: str
-    path: str
+    favicon: Optional[str] = None
+    path: Optional[str] = None
 
 
 class Contact(BaseModel):
@@ -55,7 +53,7 @@ class Contact(BaseModel):
 
 
 class ContactPoint(Thing):
-    type: Literal["contact_point"] = "contact_point"
+    type: str = "contact_point"
     telephone: Optional[str] = None
     email: Optional[str] = None
 
@@ -98,6 +96,12 @@ class FAQ(BaseModel):
     results: List[QA]
 
 
+class ResultFAQ(BaseModel):
+    """Frequently asked questions attached to a single search result."""
+
+    items: List[QA]
+
+
 class ForumData(BaseModel):
     forum_name: str
     num_answers: Optional[int] = None
@@ -107,31 +111,31 @@ class ForumData(BaseModel):
     top_comment: Optional[str] = None
 
 
-class DiscussionResult(BaseModel):
-    type: Literal["discussion"] = "discussion"
-    data: Optional[ForumData] = None
+class Result(BaseModel):
+    title: str
+    url: str
+    is_source_local: bool = False
+    is_source_both: bool = False
+    description: Optional[str] = None
+    page_age: Optional[str] = None
+    page_fetched: Optional[str] = None
+    profile: Optional[Profile] = None
+    language: Optional[str] = None
+    family_friendly: bool = True
 
 
-class Discussions(BaseModel):
-    type: Literal["search"] = "search"
-    results: List[DiscussionResult]
-    mutated_by_goggles: bool = False
-
-
-class SearchResult(BaseModel):
-    type: Literal["search_result"] = "search_result"
+class _SearchResultBase(Result):
     subtype: str = "generic"
     is_live: bool = False
     deep_results: Optional["DeepResult"] = None
-    schemas: Optional[List[List[object]]] = None
+    schemas: Optional[List[object]] = None
     meta_url: Optional[MetaUrl] = None
     thumbnail: Optional[Thumbnail] = None
     age: Optional[str] = None
-    language: str
     location: Optional["LocationResult"] = None
     video: Optional["VideoData"] = None
     movie: Optional["MovieData"] = None
-    faq: Optional[FAQ] = None
+    faq: Optional[ResultFAQ] = None
     qa: Optional[QAPage] = None
     book: Optional["Book"] = None
     rating: Optional[Rating] = None
@@ -139,7 +143,7 @@ class SearchResult(BaseModel):
     product: Optional[Union["Product", "Review"]] = None
     product_cluster: Optional[List[Union["Product", "Review"]]] = None
     cluster_type: Optional[str] = None
-    cluster: Optional[List["Result"]] = None
+    cluster: Optional[List[Result]] = None
     creative_work: Optional["CreativeWork"] = None
     music_recording: Optional["MusicRecording"] = None
     review: Optional["Review"] = None
@@ -150,17 +154,19 @@ class SearchResult(BaseModel):
     extra_snippets: Optional[List[str]] = None
 
 
-class Result(BaseModel):
-    title: str
-    url: str
-    is_source_local: bool = True
-    is_source_both: bool = True
-    description: Optional[str] = None
-    page_age: Optional[str] = None
-    page_fetched: Optional[str] = None
-    profile: Optional[Profile] = None
-    language: Optional[str] = None
-    family_friendly: bool = True
+class SearchResult(_SearchResultBase):
+    type: Literal["search_result"] = "search_result"
+
+
+class DiscussionResult(_SearchResultBase):
+    type: Literal["discussion"] = "discussion"
+    data: Optional[ForumData] = None
+
+
+class Discussions(BaseModel):
+    type: Literal["search"] = "search"
+    results: List[DiscussionResult]
+    mutated_by_goggles: bool = False
 
 
 class LocationWebResult(Result):
@@ -172,7 +178,7 @@ class LocationResult(Result):
     id: Optional[str] = None
     provider_url: str
     coordinates: Optional[List[float]] = None
-    zoom_level: int
+    zoom_level: int = 7
     thumbnail: Optional[Thumbnail] = None
     postal_address: Optional["PostalAddress"] = None
     opening_hours: Optional["OpeningHours"] = None
@@ -187,9 +193,9 @@ class LocationResult(Result):
     serves_cuisine: Optional[List[str]] = None
     categories: Optional[List[str]] = None
     icon_category: Optional[str] = None
-    results: Optional[LocationWebResult] = None
+    results: Optional[Union[List[LocationWebResult], LocationWebResult]] = None
     timezone: Optional[str] = None
-    timezone_offset: Optional[str] = None
+    timezone_offset: Optional[Union[int, str]] = None
 
 
 class Locations(BaseModel):
@@ -215,7 +221,7 @@ class RichCallbackInfo(BaseModel):
 class ResultReference(BaseModel):
     type: str
     index: Optional[int] = None
-    all: bool
+    all: bool = False
 
 
 class MixedResponse(BaseModel):
@@ -243,7 +249,7 @@ class WebSearchApiResponse(BaseModel):
 class Search(BaseModel):
     type: Literal["search"] = "search"
     results: List[SearchResult]
-    family_friendly: bool
+    family_friendly: bool = True
 
 
 class Query(BaseModel):
@@ -296,7 +302,7 @@ class News(BaseModel):
 
 class VideoData(BaseModel):
     duration: Optional[str] = None
-    views: Optional[int] = None
+    views: Optional[Union[int, str]] = None
     creator: Optional[str] = None
     publisher: Optional[str] = None
     thumbnail: Optional[Thumbnail] = None
@@ -307,7 +313,7 @@ class VideoData(BaseModel):
 
 class VideoResult(Result):
     type: Literal["video_result"] = "video_result"
-    video: VideoData
+    video: Optional[VideoData] = None
     meta_url: Optional[MetaUrl] = None
     thumbnail: Optional[Thumbnail] = None
     age: Optional[str] = None
@@ -349,7 +355,7 @@ class Image(BaseModel):
 
 
 class Review(BaseModel):
-    type: Literal["review"] = "review"
+    type: Literal["Review", "review"] = "Review"
     name: str
     thumbnail: Thumbnail
     description: str
@@ -357,7 +363,7 @@ class Review(BaseModel):
 
 
 class Product(BaseModel):
-    type: Literal["product"] = "product"
+    type: Literal["Product", "product"] = "Product"
     name: str
     category: Optional[str] = None
     price: str
@@ -385,7 +391,7 @@ class Book(BaseModel):
 
 class Price(BaseModel):
     price: str
-    price_currency: str
+    priceCurrency: str
 
 
 class Article(BaseModel):
@@ -397,7 +403,7 @@ class Article(BaseModel):
 
 
 class Organization(BaseModel):
-    type: Literal["organization"] = "organization"
+    type: str = "organization"
     contact_points: Optional[List[ContactPoint]] = None
 
 
@@ -407,12 +413,12 @@ class Software(BaseModel):
     version: Optional[str] = None
     codeRepository: Optional[str] = None
     homepage: Optional[str] = None
-    datePublisher: Optional[str] = None
+    datePublished: Optional[str] = None
     is_npm: Optional[bool] = None
     is_pypi: Optional[bool] = None
     stars: Optional[int] = None
     forks: Optional[int] = None
-    ProgrammingLanguage: Optional[str] = None
+    programmingLanguage: Optional[str] = None
 
 
 class MusicRecording(BaseModel):
@@ -488,7 +494,7 @@ class AbstractGraphInfobox(Result):
     category: Optional[str] = None
     long_desc: Optional[str] = None
     thumbnail: Optional[Thumbnail] = None
-    attributes: Optional[List[List[str]]] = None
+    attributes: Optional[List[List[Optional[str]]]] = None
     profiles: Optional[Union[List[Profile], List[DataProvider]]] = None
     website_url: Optional[str] = None
     ratings: Optional[List[Rating]] = None
@@ -515,9 +521,9 @@ class QAInfobox(AbstractGraphInfobox):
 
 class InfoboxWithLocation(AbstractGraphInfobox):
     subtype: Literal["location"] = "location"
-    is_location: bool
+    is_location: bool = False
     coordinates: Optional[List[float]] = None
-    zoom_level: int
+    zoom_level: Optional[int] = None
     location: Optional[LocationResult] = None
 
 
@@ -579,6 +585,7 @@ class CreativeWork(BaseModel):
 
 # Resolve forward references for all relevant models
 SearchResult.model_rebuild()
+DiscussionResult.model_rebuild()
 DeepResult.model_rebuild()
 LocationResult.model_rebuild()
 Product.model_rebuild()
@@ -586,6 +593,7 @@ Book.model_rebuild()
 Article.model_rebuild()
 Reviews.model_rebuild()
 TripAdvisorReview.model_rebuild()
+Query.model_rebuild()
 WebSearchApiResponse.model_rebuild()
 Recipe.model_rebuild()
 HowTo.model_rebuild()
@@ -596,13 +604,12 @@ class WebSearchQueryParams(BaseModel):
     q: str = Field(
         ...,
         min_length=1,
-        max_length=400,
-        description="The user’s search query term. Can not be empty. Max 400 chars and 50 words.",
+        max_length=600,
+        description="The user’s search query term. Can not be empty. Max 600 chars and 75 words.",
     )
     country: Optional[str] = Field(
         "US",
-        max_length=2,
-        description="2 character country code. See country codes list.",
+        description="2 character country code, or ALL for worldwide results.",
     )
     search_lang: Optional[str] = Field(
         "en",
@@ -671,7 +678,12 @@ class WebSearchQueryParams(BaseModel):
     @field_validator("q")
     @classmethod
     def validate_q_word_limit(cls, v: str) -> str:
-        return validate_query_word_limit(v)
+        return validate_query_word_limit(v, limit=75)
+
+    @field_validator("country")
+    @classmethod
+    def validate_country(cls, v: Optional[str]) -> Optional[str]:
+        return validate_country_code(v)
 
     @field_validator("freshness")
     @classmethod

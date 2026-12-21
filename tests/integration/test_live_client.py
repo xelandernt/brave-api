@@ -207,11 +207,17 @@ def async_live_client() -> AsyncBrave:
 
 @live
 def test_sync_web_search(live_client: Brave) -> None:
-    _assert_sync_type(
+    response = _call_sync_live(
         live_client.web_search,
         WebSearchQueryParams(q="open source privacy tools", count=3),
-        "search",
     )
+
+    assert response.parsed_data.type == "search"
+    assert response.parsed_data.web is not None
+    assert response.parsed_data.web.results
+    for result in response.parsed_data.web.results:
+        assert result.title
+        assert result.url.startswith("http")
 
 
 @live
@@ -341,11 +347,46 @@ def test_sync_answers_streaming(live_client: Brave) -> None:
 
 @live
 async def test_async_web_search(async_live_client: AsyncBrave) -> None:
-    await _assert_async_type(
+    response = await _call_async_live(
         async_live_client.web_search,
         WebSearchQueryParams(q="open source browsers", count=3),
+    )
+
+    assert response.parsed_data.type == "search"
+    assert response.parsed_data.web is not None
+    assert response.parsed_data.web.results
+    for result in response.parsed_data.web.results:
+        assert result.title
+        assert result.url.startswith("http")
+
+
+@live
+def test_sync_web_search_accepts_worldwide_country_and_long_queries(
+    live_client: Brave,
+) -> None:
+    long_query = " ".join(["python"] * 70)
+    assert len(long_query) > 400
+
+    _assert_sync_type(
+        live_client.web_search,
+        WebSearchQueryParams(q=long_query, count=1, country="ALL"),
         "search",
     )
+
+
+@live
+def test_sync_client_api_version_is_honoured_per_endpoint() -> None:
+    pinned = Brave(api_version="2023-10-11")
+    _assert_sync_type(
+        pinned.web_search,
+        WebSearchQueryParams(q="brave search", count=1),
+        "search",
+    )
+
+    unknown = Brave(api_version="2020-01-01")
+    with pytest.raises(HTTPError) as error:
+        _call_sync(unknown.web_search, WebSearchQueryParams(q="brave search", count=1))
+    assert getattr(error.value.response, "status_code", None) == 404
 
 
 @live

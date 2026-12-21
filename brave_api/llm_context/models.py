@@ -4,7 +4,11 @@ from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from brave_api.util import validate_freshness, validate_query_word_limit
+from brave_api.util import (
+    validate_country_code,
+    validate_freshness,
+    validate_query_word_limit,
+)
 
 
 class LLMContextQueryParams(BaseModel):
@@ -13,14 +17,14 @@ class LLMContextQueryParams(BaseModel):
     q: str = Field(
         ...,
         min_length=1,
-        max_length=400,
-        description="The user’s search query term. Maximum 400 chars and 50 words.",
+        max_length=600,
+        description="The user’s search query term. Maximum 600 chars and 75 words.",
     )
     country: Optional[str] = Field(
         "US",
         min_length=2,
-        max_length=2,
-        description="2 character country code used to scope the search.",
+        max_length=3,
+        description="2 character country code used to scope the search, or ALL.",
     )
     search_lang: Optional[str] = Field(
         "en",
@@ -87,7 +91,12 @@ class LLMContextQueryParams(BaseModel):
     @field_validator("q")
     @classmethod
     def validate_q_word_limit(cls, value: str) -> str:
-        return validate_query_word_limit(value)
+        return validate_query_word_limit(value, limit=75)
+
+    @field_validator("country")
+    @classmethod
+    def validate_country(cls, value: Optional[str]) -> Optional[str]:
+        return validate_country_code(value)
 
     @field_validator("freshness")
     @classmethod
@@ -98,9 +107,9 @@ class LLMContextQueryParams(BaseModel):
 class LLMContextGroundingItem(BaseModel):
     model_config = ConfigDict(extra="allow")
 
-    url: str
-    title: str
-    snippets: list[str]
+    url: str = ""
+    title: str = ""
+    snippets: list[str] = Field(default_factory=list)
 
 
 class LLMContextPlace(BaseModel):
@@ -115,7 +124,7 @@ class LLMContextPlace(BaseModel):
 class LLMContextGrounding(BaseModel):
     model_config = ConfigDict(extra="allow")
 
-    generic: list[LLMContextGroundingItem]
+    generic: list[LLMContextGroundingItem] = Field(default_factory=list)
     poi: Optional[LLMContextPlace] = None
     map: Optional[list[LLMContextPlace]] = None
 
@@ -131,5 +140,5 @@ class LLMContextSource(BaseModel):
 class LLMContextApiResponse(BaseModel):
     model_config = ConfigDict(extra="allow")
 
-    grounding: LLMContextGrounding
-    sources: dict[str, LLMContextSource]
+    grounding: LLMContextGrounding = Field(default_factory=LLMContextGrounding)
+    sources: dict[str, LLMContextSource] = Field(default_factory=dict)

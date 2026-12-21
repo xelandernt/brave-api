@@ -2,7 +2,11 @@ from typing import List, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
-from brave_api.util import validate_query_word_limit, validate_freshness
+from brave_api.util import (
+    validate_country_code,
+    validate_freshness,
+    validate_query_word_limit,
+)
 from brave_api.web_search.models import NewsResult, Query
 
 
@@ -32,9 +36,7 @@ class NewsSearchQueryParams(BaseModel):
     @field_validator("country")
     @classmethod
     def validate_country(cls, v: Optional[str]) -> Optional[str]:
-        if v and v != "ALL" and len(v) != 2:
-            raise ValueError("Country code must be 2 characters or ALL")
-        return v
+        return validate_country_code(v)
 
 
 class NewsSearchApiResponse(BaseModel):
@@ -42,4 +44,4 @@ class NewsSearchApiResponse(BaseModel):
 
     type: Literal["news"]
     query: Query
-    results: List[NewsResult]
+    results: List[NewsResult] = Field(default_factory=list)

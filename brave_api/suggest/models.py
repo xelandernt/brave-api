@@ -1,6 +1,8 @@
 from pydantic import BaseModel, Field, field_validator
 from typing import Optional, List, Literal
 
+from brave_api.util import validate_country_code
+
 
 class SuggestSearchQueryParams(BaseModel):
     q: str = Field(
@@ -12,8 +14,8 @@ class SuggestSearchQueryParams(BaseModel):
     country: Optional[str] = Field(
         default="US",
         min_length=2,
-        max_length=2,
-        description="2 character country code (e.g., 'US').",
+        max_length=3,
+        description="2 character country code (e.g., 'US'), or ALL for worldwide.",
     )
     lang: Optional[str] = Field(
         default="en",
@@ -40,9 +42,7 @@ class SuggestSearchQueryParams(BaseModel):
     @field_validator("country")
     @classmethod
     def country_code_length(cls, v: Optional[str]) -> Optional[str]:
-        if v is not None and len(v) != 2:
-            raise ValueError("Country codes must be exactly 2 characters.")
-        return v
+        return validate_country_code(v)
 
     @field_validator("lang")
     @classmethod
@@ -83,7 +83,8 @@ class SuggestSearchApiResponse(BaseModel):
         description="Suggest search query string. Only the original query is returned.",
     )
     results: List[SuggestResult] = Field(
-        ..., description="The list of suggestions for the given query."
+        default_factory=list,
+        description="The list of suggestions for the given query.",
     )
 
     @field_validator("type")

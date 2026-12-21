@@ -2,7 +2,8 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
-from brave_api.web_search.models import MetaUrl, Thumbnail
+from brave_api.util import validate_country_code, validate_query_word_limit
+from brave_api.web_search.models import MetaUrl
 
 
 class ImageSearchAPIParams(BaseModel):
@@ -41,21 +42,22 @@ class ImageSearchAPIParams(BaseModel):
     @field_validator("q")
     @classmethod
     def q_max_words(cls, v: str) -> str:
-        if len(v.split()) > 50:
-            raise ValueError("Query cannot have more than 50 words")
-        return v
+        return validate_query_word_limit(v)
 
     @field_validator("country")
     @classmethod
     def country_code_length(cls, v: Optional[str]) -> Optional[str]:
-        if v and v != "ALL" and len(v) != 2:
-            raise ValueError("Country code must be 2 characters or ALL")
-        return v
+        return validate_country_code(v)
+
+
+class ImageThumbnail(BaseModel):
+    src: Optional[str] = None
+    original: Optional[str] = None
 
 
 class ImageProperties(BaseModel):
-    url: str
-    placeholder: str
+    url: Optional[str] = None
+    placeholder: Optional[str] = None
     height: Optional[int] = None
     width: Optional[int] = None
 
@@ -63,19 +65,19 @@ class ImageProperties(BaseModel):
 class ImageSearchQuery(BaseModel):
     original: str
     altered: Optional[str] = None
-    spellcheck_off: bool
-    show_strict_warning: bool = False
+    spellcheck_off: Optional[bool] = None
+    show_strict_warning: Optional[bool] = None
 
 
 class ImageResult(BaseModel):
-    type: Literal["image_result"] = "image_result"
-    title: str
-    url: str
-    source: str
-    page_fetched: str
-    thumbnail: Thumbnail
-    properties: ImageProperties
-    meta_url: MetaUrl
+    type: str = "image_result"
+    title: Optional[str] = None
+    url: Optional[str] = None
+    source: Optional[str] = None
+    page_fetched: Optional[str] = None
+    thumbnail: Optional[ImageThumbnail] = None
+    properties: Optional[ImageProperties] = None
+    meta_url: Optional[MetaUrl] = None
 
 
 class ImageSearchApiResponse(BaseModel):

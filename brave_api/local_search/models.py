@@ -4,7 +4,11 @@ from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from brave_api.util import validate_location_ids, validate_query_word_limit
+from brave_api.util import (
+    validate_country_code,
+    validate_location_ids,
+    validate_query_word_limit,
+)
 from brave_api.web_search.models import LocationResult, Query
 
 
@@ -16,12 +20,12 @@ class LocationDescription(BaseModel):
 
 class LocalPoiSearchApiResponse(BaseModel):
     type: str = "local_pois"
-    results: Optional[list[LocationResult]] = None
+    results: Optional[list[Optional[LocationResult]]] = None
 
 
 class LocalDescriptionsSearchApiResponse(BaseModel):
     type: str = "local_descriptions"
-    results: Optional[list[LocationDescription]] = None
+    results: Optional[list[Optional[LocationDescription]]] = None
 
 
 class ResolvedLocation(BaseModel):
@@ -120,22 +124,25 @@ class PlaceSearchQueryParams(BaseModel):
         min_length=1,
         description="Location string used instead of latitude and longitude.",
     )
-    radius: Optional[int] = Field(
+    radius: Optional[float] = Field(
         None,
-        ge=1,
-        description="Search radius around the given coordinates, in meters.",
+        ge=0,
+        description=(
+            "Search radius bias around the given coordinates, in meters. Results "
+            "closer to the coordinates are preferred; it is not a hard cut-off."
+        ),
     )
     count: Optional[int] = Field(
         20,
         ge=1,
-        le=50,
-        description="Number of results to return (max 50).",
+        le=100,
+        description="Number of results to return (max 100).",
     )
     country: Optional[str] = Field(
         "US",
         min_length=2,
-        max_length=2,
-        description="2 character country code used to scope the search.",
+        max_length=3,
+        description="2 character country code used to scope the search, or ALL.",
     )
     search_lang: Optional[str] = Field(
         "en",
@@ -171,6 +178,11 @@ class PlaceSearchQueryParams(BaseModel):
         if value in (None, ""):
             return value
         return validate_query_word_limit(value)
+
+    @field_validator("country")
+    @classmethod
+    def validate_country(cls, value: Optional[str]) -> Optional[str]:
+        return validate_country_code(value)
 
     @model_validator(mode="after")
     def validate_area_parameters(self) -> PlaceSearchQueryParams:
