@@ -100,6 +100,26 @@ class UsageBucket(BaseModel):
     results: list[UsageResult] = Field(default_factory=list)
 
 
+class UsageApiKeyInfo(BaseModel):
+    """Details of an API key referenced by id in usage results."""
+
+    model_config = ConfigDict(extra="allow")
+
+    name: Optional[str] = None
+    hint: Optional[str] = None
+    status: Optional[str] = None
+
+
+class UsagePlanInfo(BaseModel):
+    """Details of a plan referenced by id in usage results."""
+
+    model_config = ConfigDict(extra="allow")
+
+    name: Optional[str] = None
+    billing_model: Optional[str] = None
+    billed_on: Optional[list[str]] = None
+
+
 class UsagePage(BaseModel):
     """Typed response returned by `/admin/v1/usage`."""
 
@@ -107,8 +127,8 @@ class UsagePage(BaseModel):
 
     object: str = "list"
     data: list[UsageBucket] = Field(default_factory=list)
-    api_keys: JsonObject = Field(default_factory=dict)
-    plans: JsonObject = Field(default_factory=dict)
+    api_keys: dict[str, UsageApiKeyInfo] = Field(default_factory=dict)
+    plans: dict[str, UsagePlanInfo] = Field(default_factory=dict)
     has_more: bool = False
     next_page: Optional[str] = None
     data_refreshed_at: Optional[datetime] = None

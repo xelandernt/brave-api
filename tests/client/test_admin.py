@@ -33,8 +33,14 @@ USAGE_PAYLOAD: dict[str, object] = {
             "results": [],
         },
     ],
-    "api_keys": {},
-    "plans": {},
+    "api_keys": {"skey_1": {"name": "Prod", "hint": "abcd", "status": "active"}},
+    "plans": {
+        "plan_1": {
+            "name": "Search",
+            "billing_model": "metered_postpaid",
+            "billed_on": ["requests"],
+        }
+    },
     "has_more": True,
     "next_page": "cursor",
     "data_refreshed_at": "2026-12-03T00:05:00Z",
@@ -95,6 +101,8 @@ def test_sync_admin_client_uses_bearer_auth_and_admin_base_url(
     assert usage.has_more is True
     assert usage.data[0].results[0].requests == 12
     assert usage.data[1].results == []
+    assert usage.api_keys["skey_1"].name == "Prod"
+    assert usage.plans["plan_1"].billed_on == ["requests"]
     assert api_keys.data[0].plan is not None
     assert api_keys.data[0].plan.name == "Search"
     assert admin_keys.data == []

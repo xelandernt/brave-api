@@ -8,8 +8,10 @@ from brave_api.admin.models import (
     ApiKeyPage,
     ApiKeyPlan,
     KeyListQueryParams,
+    UsageApiKeyInfo,
     UsageBucket,
     UsagePage,
+    UsagePlanInfo,
     UsageQueryParams,
     UsageResult,
 )
@@ -25,8 +27,10 @@ __all__ = [
     "AsyncBraveAdmin",
     "BraveAdmin",
     "KeyListQueryParams",
+    "UsageApiKeyInfo",
     "UsageBucket",
     "UsagePage",
+    "UsagePlanInfo",
     "UsageQueryParams",
     "UsageResult",
 ]
